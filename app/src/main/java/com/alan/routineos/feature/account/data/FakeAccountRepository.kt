@@ -67,6 +67,10 @@ class FakeAccountRepository @Inject constructor() {
         updateItemSubtitle("notifications", subtitle)
     }
 
+    fun updateAccessibilitySubtitle(subtitle: String) {
+        updateItemSubtitle("accessibility", subtitle)
+    }
+
     private fun updateItemSubtitle(itemId: String, newSubtitle: String) {
         _sections.value = _sections.value.map { section ->
             section.copy(

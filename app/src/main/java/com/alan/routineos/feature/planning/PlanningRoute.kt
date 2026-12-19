@@ -12,6 +12,7 @@ fun PlanningRoute(
     viewModel: PlanningViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val toastMessage by viewModel.toastMessage.collectAsState()
 
     PlanningScreen(
         uiState = uiState,
@@ -45,6 +46,8 @@ fun PlanningRoute(
         onNavigateToActivityDetail = onNavigateToActivityDetail,
         onAssignBacklogItemToDay = viewModel::onAssignBacklogItemToDay,
         onCreateBacklogItem = viewModel::onCreateBacklogItem,
-        onDeleteBacklogItem = viewModel::onDeleteBacklogItem
+        onDeleteBacklogItem = viewModel::onDeleteBacklogItem,
+        toastMessage = toastMessage,
+        onDismissToast = viewModel::dismissToast
     )
 }

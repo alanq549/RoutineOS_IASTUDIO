@@ -2,14 +2,15 @@ package com.alan.routineos.feature.dashboard.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.alan.routineos.core.designsystem.theme.RoutineTheme
@@ -29,7 +30,11 @@ fun MetadataEditorSheet(
     onDeleteSchema: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var localFields by remember(currentSchema) { 
+    val schemaKey = currentSchema?.id ?: when (target) {
+        is ScheduleTarget.Definition -> "DEF_${target.id}"
+        is ScheduleTarget.Node -> "NODE_${target.id}"
+    }
+    var localFields by remember(schemaKey, currentSchema?.fields) { 
         mutableStateOf(currentSchema?.fields ?: emptyList()) 
     }
     
@@ -41,6 +46,7 @@ fun MetadataEditorSheet(
     var isReadOnly by remember { mutableStateOf(false) }
     var unit by remember { mutableStateOf("") }
     var defaultValue by remember { mutableStateOf("") }
+    var localError by remember { mutableStateOf<String?>(null) }
 
     val resetForm = {
         editingFieldId = null
@@ -50,6 +56,37 @@ fun MetadataEditorSheet(
         isReadOnly = false
         unit = ""
         defaultValue = ""
+        localError = null
+    }
+
+    fun buildAndValidateFormField(): MetadataField? {
+        val trimmedName = fieldName.trim()
+        if (trimmedName.isBlank()) {
+            localError = "El nombre del campo no puede estar vacío"
+            return null
+        }
+        val trimmedDefault = defaultValue.trim().ifBlank { null }
+        if (isReadOnly && trimmedDefault == null) {
+            localError = "Un campo de contexto fijo debe tener un valor inicial"
+            return null
+        }
+        val hasDuplicate = localFields.any {
+            it.id != editingFieldId && it.name.trim().equals(trimmedName, ignoreCase = true)
+        }
+        if (hasDuplicate) {
+            localError = "Ya existe un campo llamado '$trimmedName'"
+            return null
+        }
+        localError = null
+        return MetadataField(
+            id = editingFieldId ?: UUID.randomUUID().toString(),
+            name = trimmedName,
+            type = fieldType,
+            required = isRequired,
+            isReadOnly = isReadOnly,
+            unit = unit.trim().ifBlank { null },
+            defaultValue = trimmedDefault
+        )
     }
 
     ModalBottomSheet(
@@ -60,15 +97,17 @@ fun MetadataEditorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 24.dp)
-                .padding(bottom = 48.dp)
+                .padding(bottom = 32.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Datos a registrar",
                         style = RoutineTheme.typography.headlineMedium,
@@ -89,29 +128,32 @@ fun MetadataEditorSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            LazyColumn(
-                modifier = Modifier.weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(localFields) { field ->
-                    MetadataFieldItem(
-                        field = field,
-                        isEditing = field.id == editingFieldId,
-                        onEdit = {
-                            editingFieldId = it.id
-                            fieldName = it.name
-                            fieldType = it.type
-                            isRequired = it.required
-                            isReadOnly = it.isReadOnly
-                            unit = it.unit ?: ""
-                            defaultValue = it.defaultValue ?: ""
-                        },
-                        onDelete = { localFields = localFields.filter { it.id != field.id } }
-                    )
+            if (localFields.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    localFields.forEach { field ->
+                        MetadataFieldItem(
+                            field = field,
+                            isEditing = field.id == editingFieldId,
+                            onEdit = {
+                                editingFieldId = it.id
+                                fieldName = it.name
+                                fieldType = it.type
+                                isRequired = it.required
+                                isReadOnly = it.isReadOnly
+                                unit = it.unit ?: ""
+                                defaultValue = it.defaultValue ?: ""
+                                localError = null
+                            },
+                            onDelete = {
+                                if (editingFieldId == field.id) resetForm()
+                                localFields = localFields.filter { it.id != field.id }
+                                localError = null
+                            }
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.height(20.dp))
             }
-
-            Spacer(modifier = Modifier.height(24.dp))
             
             Column {
                 Text(
@@ -123,9 +165,12 @@ fun MetadataEditorSheet(
 
                 OutlinedTextField(
                     value = fieldName,
-                    onValueChange = { fieldName = it },
+                    onValueChange = { 
+                        fieldName = it
+                        localError = null
+                    },
                     label = { Text("Nombre del campo") },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("metadata_field_name_input"),
                     singleLine = true
                 )
                 
@@ -144,11 +189,20 @@ fun MetadataEditorSheet(
                     
                     Column {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = isRequired, onCheckedChange = { isRequired = it })
+                            Checkbox(
+                                checked = isRequired,
+                                onCheckedChange = { isRequired = it }
+                            )
                             Text("Obligatorio", style = RoutineTheme.typography.labelCaps)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = isReadOnly, onCheckedChange = { isReadOnly = it })
+                            Checkbox(
+                                checked = isReadOnly,
+                                onCheckedChange = { 
+                                    isReadOnly = it
+                                    localError = null
+                                }
+                            )
                             Text("Solo lectura", style = RoutineTheme.typography.labelCaps)
                         }
                     }
@@ -166,7 +220,10 @@ fun MetadataEditorSheet(
                         )
                         OutlinedTextField(
                             value = defaultValue,
-                            onValueChange = { defaultValue = it },
+                            onValueChange = { 
+                                defaultValue = it
+                                localError = null
+                            },
                             label = { Text("Valor inicial") },
                             modifier = Modifier.weight(1f),
                             singleLine = true
@@ -184,15 +241,7 @@ fun MetadataEditorSheet(
                     }
                     Button(
                         onClick = {
-                            val newField = MetadataField(
-                                id = editingFieldId ?: UUID.randomUUID().toString(),
-                                name = fieldName,
-                                type = fieldType,
-                                required = isRequired,
-                                isReadOnly = isReadOnly,
-                                unit = unit.ifBlank { null },
-                                defaultValue = defaultValue.ifBlank { null }
-                            )
+                            val newField = buildAndValidateFormField() ?: return@Button
                             localFields = if (editingFieldId == null) {
                                 localFields + newField
                             } else {
@@ -200,7 +249,7 @@ fun MetadataEditorSheet(
                             }
                             resetForm()
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("add_metadata_field_button"),
                         enabled = fieldName.isNotBlank()
                     ) {
                         Icon(if (editingFieldId == null) Icons.Default.Add else Icons.Default.Check, contentDescription = null)
@@ -210,11 +259,12 @@ fun MetadataEditorSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
-            if (errorMessage != null) {
+            val displayedError = localError ?: errorMessage
+            if (displayedError != null) {
                 Text(
-                    text = errorMessage,
+                    text = displayedError,
                     color = RoutineTheme.colors.error,
                     style = RoutineTheme.typography.labelCaps,
                     modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 8.dp)
@@ -223,16 +273,30 @@ fun MetadataEditorSheet(
 
             Button(
                 onClick = {
+                    val fieldsToSave = if (fieldName.isNotBlank()) {
+                        val pendingField = buildAndValidateFormField() ?: return@Button
+                        if (editingFieldId == null) {
+                            localFields + pendingField
+                        } else {
+                            localFields.map { if (it.id == editingFieldId) pendingField else it }
+                        }.also {
+                            localFields = it
+                            resetForm()
+                        }
+                    } else {
+                        localFields
+                    }
+
                     onUpsertSchema(
                         MetadataSchema(
                             id = currentSchema?.id ?: UUID.randomUUID().toString(),
                             target = target,
-                            fields = localFields,
+                            fields = fieldsToSave,
                             schemaVersion = currentSchema?.schemaVersion ?: 1
                         )
                     )
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("save_metadata_schema_button"),
                 colors = ButtonDefaults.buttonColors(containerColor = RoutineTheme.colors.primary)
             ) {
                 Text("Guardar Campos")

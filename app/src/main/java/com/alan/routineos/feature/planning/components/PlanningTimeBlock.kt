@@ -240,33 +240,34 @@ private fun FullActivityBlock(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // ACTIVITY CARD (Stitch Fidelity 1:1)
+        // ACTIVITY CARD
         RoutineCard(
             modifier = Modifier.weight(1f).alpha(if (isOmitted) 0.6f else 1f),
+            shape = RoutineTheme.shapes.medium,
             containerColor = RoutineTheme.colors.surface1,
             border = androidx.compose.foundation.BorderStroke(
                 width = 1.dp,
-                color = if (isOmitted) RoutineTheme.colors.border else semanticColor.copy(alpha = 0.3f)
+                color = if (isOmitted) RoutineTheme.colors.border.copy(alpha = 0.45f) else semanticColor.copy(alpha = 0.28f)
             )
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // LEFT ACCENT GLOW RAIL
                 Box(
                     modifier = Modifier
-                        .width(4.dp)
+                        .width(3.dp)
                         .fillMaxHeight()
                         .align(Alignment.CenterStart)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    semanticColor.copy(alpha = 0.9f),
+                                    semanticColor.copy(alpha = 0.85f),
                                     semanticColor.copy(alpha = 0.35f)
                                 )
                             )
                         )
                 )
 
-                // Stitch Glow effect (Atmospheric Blur, not a square)
+                // Atmospheric Glow
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -281,7 +282,7 @@ private fun FullActivityBlock(
                 )
 
                 Column {
-                    Column(modifier = Modifier.padding(start = 14.dp, top = 14.dp, end = 14.dp, bottom = 14.dp)) {
+                    Column(modifier = Modifier.padding(start = 16.dp, top = 14.dp, end = 14.dp, bottom = 14.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -289,8 +290,8 @@ private fun FullActivityBlock(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    color = semanticColor.copy(alpha = 0.12f), 
-                                    shape = RoundedCornerShape(6.dp),
+                                    color = semanticColor.copy(alpha = 0.12f),
+                                    shape = RoundedCornerShape(999.dp),
                                     border = androidx.compose.foundation.BorderStroke(1.dp, semanticColor.copy(alpha = 0.3f))
                                 ) {
                                     Row(
@@ -301,7 +302,7 @@ private fun FullActivityBlock(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "RECURRENTE",
-                                            style = RoutineTheme.typography.labelCaps.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                                            style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp),
                                             color = semanticColor
                                         )
                                     }
@@ -309,8 +310,8 @@ private fun FullActivityBlock(
 
                                 if (item.isExpandable) {
                                     val rotation by animateFloatAsState(if (item.isExpanded) 180f else 0f, label = "")
-                                    IconButton(onClick = { onExpandClick(item.id) }, modifier = Modifier.size(32.dp)) {
-                                        Icon(Icons.Default.ExpandMore, null, Modifier.rotate(rotation), RoutineTheme.colors.onSurfaceVariant)
+                                    IconButton(onClick = { onExpandClick(item.id) }, modifier = Modifier.size(36.dp)) {
+                                        Icon(Icons.Default.ExpandMore, "Expandir", Modifier.rotate(rotation), RoutineTheme.colors.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -454,26 +455,27 @@ private fun CompactTaskBlock(
 
         Spacer(modifier = Modifier.width(12.dp))
 
-        // TASK CARD (Stitch Indigo)
+        // TASK CARD
         RoutineCard(
             modifier = Modifier.weight(1f).alpha(if (isOmitted) 0.7f else 1f),
+            shape = RoutineTheme.shapes.medium,
             containerColor = RoutineTheme.colors.surface1,
             border = androidx.compose.foundation.BorderStroke(
                 width = 1.dp,
-                color = if (isOmitted) RoutineTheme.colors.border else indigoAccent.copy(alpha = 0.25f)
+                color = if (isOmitted) RoutineTheme.colors.border.copy(alpha = 0.45f) else indigoAccent.copy(alpha = 0.25f)
             )
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 // LEFT ACCENT GLOW RAIL
                 Box(
                     modifier = Modifier
-                        .width(4.dp)
+                        .width(3.dp)
                         .fillMaxHeight()
                         .align(Alignment.CenterStart)
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    indigoAccent.copy(alpha = 0.9f),
+                                    indigoAccent.copy(alpha = 0.85f),
                                     indigoAccent.copy(alpha = 0.35f)
                                 )
                             )
@@ -591,8 +593,8 @@ internal fun ActionMenu(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(24.dp)) {
-            Icon(Icons.Default.MoreVert, null, tint = RoutineTheme.colors.onSurfaceVariant)
+        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(36.dp)) {
+            Icon(Icons.Default.MoreVert, "Opciones", tint = RoutineTheme.colors.onSurfaceVariant)
         }
         RoutineDropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
             if (!isOmitted) {

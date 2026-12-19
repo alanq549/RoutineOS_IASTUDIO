@@ -17,6 +17,9 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.*
+import kotlinx.serialization.json.*
+import com.alan.routineos.core.notification.RoutineAlarmScheduler
+import com.alan.routineos.core.notification.RoutineNotificationSyncCoordinator
 import javax.inject.Inject
 
 @HiltViewModel
@@ -26,7 +29,9 @@ class TodayViewModel @Inject constructor(
     private val registerDailyActionUseCase: RegisterDailyActionUseCase,
     private val distributeChildrenInWindowUseCase: DistributeChildrenInWindowUseCase,
     private val simulateMoveUseCase: SimulateMoveUseCase,
-    private val timeProvider: TimeProvider
+    private val timeProvider: TimeProvider,
+    private val alarmScheduler: RoutineAlarmScheduler? = null,
+    private val notificationSyncCoordinator: RoutineNotificationSyncCoordinator? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TodayUiState(isLoading = true))
@@ -38,6 +43,13 @@ class TodayViewModel @Inject constructor(
     private val expandedIds = MutableStateFlow<Set<String>>(emptySet())
     private var currentEntries = listOf<HierarchicalTimelineEntry>()
 
+    private data class PendingMetadataCapture(
+        val entry: HierarchicalTimelineEntry,
+        val schema: MetadataSchema
+    )
+    private val pendingCaptureQueue = mutableListOf<PendingMetadataCapture>()
+    private var pendingContainerInstanceId: String? = null
+
     init {
         loadData()
     }
@@ -45,16 +57,25 @@ class TodayViewModel @Inject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun loadData() {
         val today = LocalDate.now()
+        val todayEpochDay = today.toEpochDay()
         val dateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault())
         
         viewModelScope.launch {
             val nodesFlow = repository.getAllNodes()
-            val timelineFlow = getHierarchicalTimelineUseCase(today)
+            val timelineAndExecutionsFlow = combine(
+                getHierarchicalTimelineUseCase(today),
+                repository.getAllExecutions().map { execs ->
+                    execs.filter { it.scheduledDate == todayEpochDay }.sortedBy { it.completedAt }
+                }
+            ) { entries, todayExecs -> entries to todayExecs }
             val deadlinesFlow = repository.getAllDeadlines()
 
-            combine(nodesFlow, timelineFlow, expandedIds, deadlinesFlow, timeProvider.minuteTicker) { _, entries, expanded, deadlines, _ ->
+            combine(nodesFlow, timelineAndExecutionsFlow, expandedIds, deadlinesFlow, timeProvider.minuteTicker) { _, (entries, todayExecs), expanded, deadlines, _ ->
                 currentEntries = entries
-                resolveMetadataForEntries(entries).map { metaMap ->
+                val allInstances = collectAllInstances(entries)
+                alarmScheduler?.syncInstanceReminders(allInstances, today)
+                resolveMetadataForEntries(entries, todayExecs).map { metaMap ->
+                    val currentState = _uiState.value
                     mapToUiState(
                         entries = entries, 
                         metaMap = metaMap, 
@@ -62,8 +83,7 @@ class TodayViewModel @Inject constructor(
                         deadlines = deadlines,
                         today = today, 
                         dateFormatter = dateFormatter,
-                        currentEditing = _uiState.value.editingSpontaneousEntry,
-                        currentSuggestions = _uiState.value.temporalSuggestions
+                        currentState = currentState
                     )
                 }
             }.flatMapLatest { it }.collect { newState ->
@@ -73,23 +93,81 @@ class TodayViewModel @Inject constructor(
     }
 
     private fun resolveMetadataForEntries(
-        entries: List<HierarchicalTimelineEntry>
+        entries: List<HierarchicalTimelineEntry>,
+        todayExecutions: List<ActivityExecution>
     ): Flow<Map<String, MetadataSnapshot>> {
-        val allNodeIds = mutableSetOf<String>()
-        fun collectIds(list: List<HierarchicalTimelineEntry>) {
-            list.forEach { 
-                (it.root.instance.target as? ScheduleTarget.Node)?.id?.let { id -> allNodeIds.add(id) }
-                collectIds(it.children)
-            }
-        }
-        collectIds(entries)
+        val valuesByNodeId = mutableMapOf<String, Map<String, String>>()
+        val valuesByInstanceId = mutableMapOf<String, Map<String, String>>()
 
-        val flows = allNodeIds.map { nodeId ->
-            repository.getMetadataSchema(nodeId, "NODE").map { schema ->
-                nodeId to (schema?.toSnapshot() ?: MetadataSnapshot())
+        todayExecutions.forEach { execution ->
+            val parsed = parseExecutionValues(execution.metadataJson)
+            if (parsed.isNotEmpty()) {
+                execution.nodeId?.let { valuesByNodeId[it] = parsed }
+                execution.dailyInstanceId?.let { valuesByInstanceId[it] = parsed }
             }
         }
-        return if (flows.isEmpty()) flowOf(emptyMap()) else combine(flows) { it.toMap() }
+
+        val collectedEntries = mutableListOf<HierarchicalTimelineEntry>()
+        fun collectEntries(list: List<HierarchicalTimelineEntry>) {
+            list.forEach { entry ->
+                collectedEntries.add(entry)
+                collectEntries(entry.children)
+            }
+        }
+        collectEntries(entries)
+
+        val targetsByKey = linkedMapOf<String, Pair<String, String>>()
+        val instanceRecordedMap = mutableMapOf<String, Map<String, String>>()
+
+        collectedEntries.forEach { entry ->
+            val instance = entry.root.instance
+            val recorded = valuesByInstanceId[instance.id]
+                ?: (instance.target as? ScheduleTarget.Node)?.let { valuesByNodeId[it.id] }
+                ?: emptyMap()
+            instanceRecordedMap[instance.id] = recorded
+
+            when (val target = instance.target) {
+                is ScheduleTarget.Node -> targetsByKey[target.id] = target.id to "NODE"
+                is ScheduleTarget.Definition -> targetsByKey[target.id] = target.id to "DEFINITION"
+                null -> {}
+            }
+        }
+
+        if (targetsByKey.isEmpty()) return flowOf(emptyMap())
+
+        val flows = targetsByKey.values.map { (id, type) ->
+            repository.getMetadataSchema(id, type).map { schema -> id to schema }
+        }
+        return combine(flows) { schemaPairs ->
+            val schemaMap = schemaPairs.toMap()
+            val snapshotByInstanceOrTarget = mutableMapOf<String, MetadataSnapshot>()
+            collectedEntries.forEach { entry ->
+                val targetId = when (val t = entry.root.instance.target) {
+                    is ScheduleTarget.Node -> t.id
+                    is ScheduleTarget.Definition -> t.id
+                    null -> null
+                } ?: return@forEach
+                val schema = schemaMap[targetId]
+                val recorded = instanceRecordedMap[entry.root.instance.id].orEmpty()
+                val snapshot = schema?.toSnapshot(recorded) ?: MetadataSnapshot()
+                snapshotByInstanceOrTarget[entry.root.instance.id] = snapshot
+                snapshotByInstanceOrTarget[targetId] = snapshot
+            }
+            snapshotByInstanceOrTarget
+        }
+    }
+
+    private fun parseExecutionValues(metadataJson: String): Map<String, String> {
+        if (metadataJson.isBlank() || metadataJson == "{}") return emptyMap()
+        return try {
+            val rootObj = Json.parseToJsonElement(metadataJson).jsonObject
+            val valuesObj = rootObj["values"]?.jsonObject ?: return emptyMap()
+            valuesObj.mapValues { (_, v) ->
+                try { v.jsonPrimitive.content } catch (_: Exception) { v.toString() }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     private data class MetadataSnapshot(
@@ -97,9 +175,12 @@ class TodayViewModel @Inject constructor(
         val operational: List<Pair<String, String>> = emptyList()
     )
 
-    private fun MetadataSchema.toSnapshot(): MetadataSnapshot {
+    private fun MetadataSchema.toSnapshot(recordedValues: Map<String, String> = emptyMap()): MetadataSnapshot {
         val context = fields.filter { it.isReadOnly }.map { it.name to (it.defaultValue ?: "") }
-        val operational = fields.filter { !it.isReadOnly }.map { it.name to (it.defaultValue ?: "?") }
+        val operational = fields.filter { !it.isReadOnly }.map { field ->
+            val displayVal = recordedValues[field.id] ?: field.defaultValue ?: "?"
+            field.name to displayVal
+        }
         return MetadataSnapshot(context, operational)
     }
 
@@ -110,8 +191,7 @@ class TodayViewModel @Inject constructor(
         deadlines: List<Deadline> = emptyList(),
         today: LocalDate,
         dateFormatter: DateTimeFormatter,
-        currentEditing: HierarchicalTimelineEntry? = null,
-        currentSuggestions: List<SuggestedTimeWindow> = emptyList()
+        currentState: TodayUiState = TodayUiState()
     ): TodayUiState {
         val now = timeProvider.now()
         val currentMinutes = now.hour * 60 + now.minute
@@ -136,8 +216,12 @@ class TodayViewModel @Inject constructor(
                 mapToSubNodeUiModel(child, metaMap, entries, childStartTime)
             }
             
-            val rootTargetId = (entry.root.instance.target as? ScheduleTarget.Node)?.id
-            val rootMeta = metaMap[rootTargetId] ?: MetadataSnapshot()
+            val rootTargetId = when (val target = entry.root.instance.target) {
+                is ScheduleTarget.Node -> target.id
+                is ScheduleTarget.Definition -> target.id
+                null -> null
+            }
+            val rootMeta = metaMap[entry.root.instance.id] ?: rootTargetId?.let { metaMap[it] } ?: MetadataSnapshot()
             
             entry.toUiModel(subNodeModels, rootMeta, expanded.contains(entry.root.instance.id), currentMinutes, nextStartTime, entries, deadlines)
         }
@@ -176,8 +260,12 @@ class TodayViewModel @Inject constructor(
             timelineItems = finalUiModels,
             nextActivity = findNextActivity(finalUiModels),
             focusItemId = calculateFocusItemId(finalUiModels),
-            editingSpontaneousEntry = currentEditing,
-            temporalSuggestions = currentSuggestions
+            captureSchema = currentState.captureSchema,
+            captureTargetId = currentState.captureTargetId,
+            captureTargetTitle = currentState.captureTargetTitle,
+            editingSpontaneousEntry = currentState.editingSpontaneousEntry,
+            temporalSuggestions = currentState.temporalSuggestions,
+            pendingMove = currentState.pendingMove
         )
     }
 
@@ -199,8 +287,12 @@ class TodayViewModel @Inject constructor(
         allEntries: List<HierarchicalTimelineEntry>,
         inferredStartTime: Int? = null
     ): TodaySubNodeUiModel {
-        val nodeId = (entry.root.instance.target as? ScheduleTarget.Node)?.id
-        val meta = if (nodeId != null) metaMap[nodeId] ?: MetadataSnapshot() else MetadataSnapshot()
+        val targetId = when (val target = entry.root.instance.target) {
+            is ScheduleTarget.Node -> target.id
+            is ScheduleTarget.Definition -> target.id
+            null -> null
+        }
+        val meta = metaMap[entry.root.instance.id] ?: targetId?.let { metaMap[it] } ?: MetadataSnapshot()
         
         val startTime = entry.root.instance.plannedStartTime ?: inferredStartTime
         val timeText = startTime?.let { formatMinutes(it) } ?: ""
@@ -381,12 +473,19 @@ class TodayViewModel @Inject constructor(
             if (entry == null) return@launch
 
             when {
-                actionType == "SKIP" -> registerDailyActionUseCase(entry, DailyAction.Skip)
-                actionType == "RESET" -> registerDailyActionUseCase(entry, DailyAction.Reset)
+                actionType == "SKIP" -> {
+                    registerDailyActionUseCase(entry, DailyAction.Skip)
+                    notificationSyncCoordinator?.triggerAsyncSync()
+                }
+                actionType == "RESET" -> {
+                    registerDailyActionUseCase(entry, DailyAction.Reset)
+                    notificationSyncCoordinator?.triggerAsyncSync()
+                }
                 actionType == "COMPLETE" -> handleCompleteRequest(entry)
                 actionType.startsWith("MOVE_TO:") -> {
                     val minutes = actionType.removePrefix("MOVE_TO:").toInt()
                     registerDailyActionUseCase(entry, DailyAction.Move(minutes))
+                    notificationSyncCoordinator?.triggerAsyncSync()
                 }
                 actionType.startsWith("MOVE_CONFIRM") -> {
                     val minutes = actionType.split(":")[1].toInt()
@@ -440,6 +539,7 @@ class TodayViewModel @Inject constructor(
     private fun performMove(entry: HierarchicalTimelineEntry, newStartTime: Int) {
         viewModelScope.launch {
             registerDailyActionUseCase(entry, DailyAction.Move(newStartTime))
+            notificationSyncCoordinator?.triggerAsyncSync()
             _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Actividad reprogramada"))
         }
     }
@@ -475,31 +575,111 @@ class TodayViewModel @Inject constructor(
         )
     }
 
+    private suspend fun resolveOperationalSchema(entry: HierarchicalTimelineEntry): MetadataSchema? {
+        val (targetId, targetType) = when (val target = entry.root.instance.target) {
+            is ScheduleTarget.Node -> target.id to "NODE"
+            is ScheduleTarget.Definition -> target.id to "DEFINITION"
+            null -> return null
+        }
+        val schema = repository.getMetadataSchema(targetId, targetType).firstOrNull() ?: return null
+        return if (schema.fields.any { !it.isReadOnly }) schema else null
+    }
+
+    private fun collectIncompleteLeaves(entry: HierarchicalTimelineEntry): List<HierarchicalTimelineEntry> {
+        if (entry.children.isEmpty()) {
+            val status = entry.root.instance.status
+            return if (status != DailyInstanceStatus.COMPLETED && status != DailyInstanceStatus.OMITTED) {
+                listOf(entry)
+            } else emptyList()
+        }
+        return entry.children.flatMap { collectIncompleteLeaves(it) }
+    }
+
     private suspend fun handleCompleteRequest(entry: HierarchicalTimelineEntry) {
-        val target = entry.root.instance.target
-        if (target is ScheduleTarget.Node) {
-            val schema = repository.getMetadataSchema(target.id, "NODE").firstOrNull()
-            val operationalFields = schema?.fields?.filter { !it.isReadOnly } ?: emptyList()
-            if (operationalFields.isNotEmpty()) {
-                _uiState.update { it.copy(captureSchema = schema, captureTargetId = entry.root.instance.id) }
+        val ownSchema = resolveOperationalSchema(entry)
+        if (ownSchema != null) {
+            pendingCaptureQueue.clear()
+            pendingContainerInstanceId = null
+            _uiState.update {
+                it.copy(
+                    captureSchema = ownSchema,
+                    captureTargetId = entry.root.instance.id,
+                    captureTargetTitle = entry.root.instance.titleSnapshot
+                )
+            }
+            return
+        }
+
+        if (entry.children.isNotEmpty()) {
+            val leavesNeedingCapture = collectIncompleteLeaves(entry).mapNotNull { leaf ->
+                val schema = resolveOperationalSchema(leaf)
+                if (schema != null) PendingMetadataCapture(leaf, schema) else null
+            }
+            if (leavesNeedingCapture.isNotEmpty()) {
+                pendingCaptureQueue.clear()
+                pendingCaptureQueue.addAll(leavesNeedingCapture.drop(1))
+                pendingContainerInstanceId = entry.root.instance.id
+                val first = leavesNeedingCapture.first()
+                _uiState.update {
+                    it.copy(
+                        captureSchema = first.schema,
+                        captureTargetId = first.entry.root.instance.id,
+                        captureTargetTitle = first.entry.root.instance.titleSnapshot
+                    )
+                }
                 return
             }
         }
+
+        alarmScheduler?.cancelReminder(entry.root.instance.id)
         registerDailyActionUseCase(entry, DailyAction.Complete())
         _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Actividad completada"))
     }
 
     fun onMetadataCaptured(instanceId: String, metadataJson: String) {
-        val entry = findEntry(instanceId) ?: return
+        val entry = findEntry(instanceId) ?: run {
+            if (instanceId.startsWith("structural_virtual_")) null else return
+        }
         viewModelScope.launch {
-            registerDailyActionUseCase(entry, DailyAction.Complete(metadataJson))
-            onCloseCapture()
-            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Actividad completada con datos"))
+            val resolvedEntry = entry ?: createStructuralEntry(instanceId.removePrefix("structural_virtual_"))
+            if (resolvedEntry != null) {
+                alarmScheduler?.cancelReminder(resolvedEntry.root.instance.id)
+                registerDailyActionUseCase(resolvedEntry, DailyAction.Complete(metadataJson))
+            }
+
+            val next = if (pendingCaptureQueue.isNotEmpty()) pendingCaptureQueue.removeAt(0) else null
+            if (next != null) {
+                _uiState.update {
+                    it.copy(
+                        captureSchema = next.schema,
+                        captureTargetId = next.entry.root.instance.id,
+                        captureTargetTitle = next.entry.root.instance.titleSnapshot
+                    )
+                }
+            } else {
+                val containerId = pendingContainerInstanceId
+                pendingContainerInstanceId = null
+                _uiState.update {
+                    it.copy(captureSchema = null, captureTargetId = null, captureTargetTitle = null)
+                }
+                if (containerId != null) {
+                    val containerEntry = findEntry(containerId)
+                    if (containerEntry != null) {
+                        alarmScheduler?.cancelReminder(containerId)
+                        registerDailyActionUseCase(containerEntry, DailyAction.Complete())
+                    }
+                }
+                _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Actividad completada con datos"))
+            }
         }
     }
 
     fun onCloseCapture() {
-        _uiState.update { it.copy(captureSchema = null, captureTargetId = null) }
+        pendingCaptureQueue.clear()
+        pendingContainerInstanceId = null
+        _uiState.update {
+            it.copy(captureSchema = null, captureTargetId = null, captureTargetTitle = null)
+        }
     }
 
     fun toggleExpand(instanceId: String) {
@@ -547,31 +727,61 @@ class TodayViewModel @Inject constructor(
 
     fun onAddAdHoc(
         title: String,
+        role: DailyInstanceRole = DailyInstanceRole.TASK,
         startTime: Int? = null,
-        parentInstanceId: String? = null,
         endTime: Int? = null,
-        deadlineEpochMilli: Long? = null
+        deadlineEpochMilli: Long? = null,
+        parentInstanceId: String? = null,
+        isAlarm: Boolean = (role == DailyInstanceRole.REMINDER),
+        reminderRel: Int? = null
     ) {
         val today = LocalDate.now()
-        val isTask = (startTime == null && endTime == null)
-        val minutes = startTime ?: (LocalTime.now().hour * 60 + LocalTime.now().minute)
-        val duration = if (startTime != null && endTime != null) endTime - startTime else null
-        val newId = UUID.randomUUID().toString()
+        val nowMinutes = LocalTime.now().hour * 60 + LocalTime.now().minute
         
+        val finalStart: Int?
+        val finalEnd: Int?
+        val finalDuration: Int?
+        val finalProtocol: ActionProtocol
+
+        when (role) {
+            DailyInstanceRole.ACTIVITY -> {
+                finalStart = startTime ?: nowMinutes
+                finalEnd = endTime ?: (finalStart + 30)
+                finalDuration = if (finalEnd > finalStart) finalEnd - finalStart else 30
+                finalProtocol = ActionProtocol.TIMER
+            }
+            DailyInstanceRole.REMINDER -> {
+                finalStart = startTime ?: nowMinutes
+                finalEnd = null
+                finalDuration = null
+                finalProtocol = ActionProtocol.CHECK
+            }
+            DailyInstanceRole.TASK -> {
+                finalStart = startTime
+                finalEnd = endTime
+                finalDuration = if (startTime != null && endTime != null && endTime > startTime) endTime - startTime else null
+                finalProtocol = ActionProtocol.CHECK
+            }
+        }
+        
+        val newId = UUID.randomUUID().toString()
         val adHocInstance = DailyInstance(
             id = newId,
             target = null,
             scheduledDate = today.toEpochDay(),
             titleSnapshot = title,
             descriptionSnapshot = "",
-            plannedStartTime = if (isTask) null else minutes,
-            plannedEndTime = endTime,
-            plannedDurationMinutes = duration,
+            plannedStartTime = finalStart,
+            plannedEndTime = finalEnd,
+            plannedDurationMinutes = finalDuration,
             status = DailyInstanceStatus.MODIFIED,
             isAdHoc = true,
             parentInstanceId = parentInstanceId,
-            actionProtocol = if (isTask) ActionProtocol.CHECK else ActionProtocol.TIMER,
-            role = if (isTask) DailyInstanceRole.TASK else DailyInstanceRole.ACTIVITY
+            actionProtocol = finalProtocol,
+            role = role,
+            reminderAbs = if (role == DailyInstanceRole.REMINDER) finalStart else null,
+            reminderRel = reminderRel,
+            isAlarm = isAlarm
         )
         viewModelScope.launch {
             repository.upsertDailyInstance(adHocInstance)
@@ -584,7 +794,16 @@ class TodayViewModel @Inject constructor(
                     )
                 )
             }
-            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Actividad añadida"))
+            alarmScheduler?.let { scheduler ->
+                scheduler.syncInstanceReminders(listOf(adHocInstance), today)
+            }
+            notificationSyncCoordinator?.triggerAsyncSync()
+            val label = when (role) {
+                DailyInstanceRole.TASK -> "Tarea añadida"
+                DailyInstanceRole.REMINDER -> "Recordatorio programado"
+                DailyInstanceRole.ACTIVITY -> "Actividad añadida"
+            }
+            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess(label))
         }
     }
 
@@ -612,6 +831,7 @@ class TodayViewModel @Inject constructor(
                 )
                 repository.upsertDailyInstance(updatedInstance)
             }
+            notificationSyncCoordinator?.triggerAsyncSync()
             _uiState.update { it.copy(temporalSuggestions = emptyList()) }
             _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Horarios aplicados"))
         }
@@ -632,7 +852,9 @@ class TodayViewModel @Inject constructor(
 
     fun onDeleteInstance(id: String) {
         viewModelScope.launch {
+            alarmScheduler?.cancelReminder(id)
             repository.deleteDailyInstance(id)
+            notificationSyncCoordinator?.triggerAsyncSync()
             onDismissSpontaneousEditor()
             _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Actividad eliminada"))
         }
@@ -647,6 +869,7 @@ class TodayViewModel @Inject constructor(
             if (_uiState.value.editingSpontaneousEntry?.root?.instance?.id == id) {
                 _uiState.update { it.copy(editingSpontaneousEntry = entry.copy(root = entry.root.copy(instance = updated))) }
             }
+            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Título guardado"))
         }
     }
 
@@ -666,6 +889,78 @@ class TodayViewModel @Inject constructor(
         performUpdateSchedule(entry, startTime, endTime)
     }
 
+    fun onUpdateInstanceRole(id: String, role: DailyInstanceRole) {
+        val entry = findEntry(id) ?: return
+        val protocol = when (role) {
+            DailyInstanceRole.ACTIVITY -> ActionProtocol.TIMER
+            DailyInstanceRole.TASK, DailyInstanceRole.REMINDER -> ActionProtocol.CHECK
+        }
+        val current = entry.root.instance
+        val nowMinutes = LocalTime.now().hour * 60 + LocalTime.now().minute
+        val updated = current.copy(
+            role = role,
+            actionProtocol = protocol,
+            plannedStartTime = if (role == DailyInstanceRole.REMINDER && current.plannedStartTime == null) nowMinutes else current.plannedStartTime,
+            reminderAbs = if (role == DailyInstanceRole.REMINDER) (current.plannedStartTime ?: nowMinutes) else null,
+            status = DailyInstanceStatus.MODIFIED
+        )
+        viewModelScope.launch {
+            repository.upsertDailyInstance(updated)
+            alarmScheduler?.let { scheduler ->
+                scheduler.syncInstanceReminders(listOf(updated), LocalDate.now())
+            }
+            if (_uiState.value.editingSpontaneousEntry?.root?.instance?.id == id) {
+                _uiState.update { it.copy(editingSpontaneousEntry = entry.copy(root = entry.root.copy(instance = updated))) }
+            }
+            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Tipo de actividad actualizado"))
+        }
+    }
+
+    fun onUpdateInstanceReminder(id: String, reminderAbs: Int?, reminderRel: Int?) {
+        val entry = findEntry(id) ?: return
+        val current = entry.root.instance
+        val updated = current.copy(
+            reminderAbs = reminderAbs,
+            reminderRel = reminderRel,
+            status = DailyInstanceStatus.MODIFIED
+        )
+        viewModelScope.launch {
+            repository.upsertDailyInstance(updated)
+            alarmScheduler?.let { scheduler ->
+                if (reminderRel == -1 && reminderAbs == null) {
+                    scheduler.cancelReminder(id)
+                } else {
+                    scheduler.syncInstanceReminders(listOf(updated), LocalDate.now())
+                }
+            }
+            if (_uiState.value.editingSpontaneousEntry?.root?.instance?.id == id) {
+                _uiState.update { it.copy(editingSpontaneousEntry = entry.copy(root = entry.root.copy(instance = updated))) }
+            }
+            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Recordatorio actualizado"))
+        }
+    }
+
+    fun onUpdateInstanceAlarm(id: String, isAlarm: Boolean, reminderRel: Int?, reminderAbs: Int?) {
+        val entry = findEntry(id) ?: return
+        val current = entry.root.instance
+        val updated = current.copy(
+            isAlarm = isAlarm,
+            reminderRel = reminderRel,
+            reminderAbs = reminderAbs,
+            status = DailyInstanceStatus.MODIFIED
+        )
+        viewModelScope.launch {
+            repository.upsertDailyInstance(updated)
+            alarmScheduler?.let { scheduler ->
+                scheduler.syncInstanceReminders(listOf(updated), LocalDate.now())
+            }
+            if (_uiState.value.editingSpontaneousEntry?.root?.instance?.id == id) {
+                _uiState.update { it.copy(editingSpontaneousEntry = entry.copy(root = entry.root.copy(instance = updated))) }
+            }
+            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess(if (isAlarm) "Alarma sonora activada" else "Alarma sonora desactivada"))
+        }
+    }
+
     private fun performUpdateSchedule(entry: HierarchicalTimelineEntry, startTime: Int?, endTime: Int?) {
         val duration = if (startTime != null && endTime != null) endTime - startTime else null
         val updated = entry.root.instance.copy(
@@ -676,10 +971,15 @@ class TodayViewModel @Inject constructor(
         )
         viewModelScope.launch {
             repository.upsertDailyInstance(updated)
+            alarmScheduler?.let { scheduler ->
+                scheduler.syncInstanceReminders(listOf(updated), LocalDate.now())
+            }
+            notificationSyncCoordinator?.triggerAsyncSync()
             // Refresh editor state to prevent UI desync or accidental dismissal
             if (_uiState.value.editingSpontaneousEntry?.root?.instance?.id == entry.root.instance.id) {
                 _uiState.update { it.copy(editingSpontaneousEntry = entry.copy(root = entry.root.copy(instance = updated))) }
             }
+            _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Horario reprogramado con éxito"))
         }
     }
 }

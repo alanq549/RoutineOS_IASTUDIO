@@ -16,6 +16,7 @@ data class TodayUiState(
     val focusItemId: String? = null,
     val captureSchema: MetadataSchema? = null,
     val captureTargetId: String? = null,
+    val captureTargetTitle: String? = null,
     val temporalSuggestions: List<SuggestedTimeWindow> = emptyList(),
     val editingSpontaneousEntry: HierarchicalTimelineEntry? = null,
     val pendingMove: PendingMove? = null

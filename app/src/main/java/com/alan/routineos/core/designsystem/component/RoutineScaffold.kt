@@ -1,5 +1,6 @@
 package com.alan.routineos.core.designsystem.component
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,8 +29,9 @@ fun RoutineScaffold(
             contentColor = RoutineTheme.colors.onSurface,
             contentWindowInsets = WindowInsets.safeDrawing
         ) { paddingValues ->
-            // Propagate paddingValues to content
-            content(paddingValues)
+            Box(modifier = Modifier.fillMaxSize()) {
+                content(paddingValues)
+            }
         }
     }
 }

@@ -17,7 +17,8 @@ data class ActivityCreationUiState(
     val allSystems: List<LifeSystem> = emptyList(),
     val selectedSystemId: String? = null,
     val isSaving: Boolean = false,
-    val saveSuccess: Boolean = false
+    val saveSuccess: Boolean = false,
+    val createdActivityId: String? = null
 )
 
 @HiltViewModel
@@ -70,7 +71,13 @@ class ActivityCreationViewModel @Inject constructor(
             
             repository.upsertActivityDefinition(newActivity)
             
-            _uiState.update { it.copy(isSaving = false, saveSuccess = true) }
+            _uiState.update { 
+                it.copy(
+                    isSaving = false, 
+                    saveSuccess = true, 
+                    createdActivityId = newActivity.id 
+                ) 
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.alan.routineos.feature.stats.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,10 +20,6 @@ import androidx.compose.ui.unit.sp
 import com.alan.routineos.core.designsystem.theme.RoutineTheme
 import com.alan.routineos.feature.stats.model.StatsPeriod
 
-/**
- * Selector de horizonte temporal bajo el estándar Obsidian Technical Architecture.
- * Geometría semi-afilada (8px / 4px), tipografía JetBrains Mono y bordes nítidos de 1px.
- */
 @Composable
 fun StatsPeriodSelector(
     selectedPeriod: StatsPeriod,
@@ -33,14 +31,13 @@ fun StatsPeriodSelector(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Obsidian Segmented Control Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoutineTheme.shapes.small)
+                .clip(RoundedCornerShape(8.dp))
                 .background(RoutineTheme.colors.surface1)
-                .border(1.dp, RoutineTheme.colors.border, RoutineTheme.shapes.small)
-                .padding(3.dp),
+                .border(1.dp, RoutineTheme.colors.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                .padding(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             ObsidianPeriodButton(
@@ -64,9 +61,9 @@ fun StatsPeriodSelector(
         }
 
         val rangeLabel = when (selectedPeriod) {
-            StatsPeriod.MONTH -> "SYS_CYCLE // CICLO MENSUAL CONSOLIDADO"
-            StatsPeriod.YEAR -> "SYS_HISTORY // HISTÓRICO ANUAL"
-            else -> "SYS_RHYTHM // RITMO OPERATIVO SEMANAL"
+            StatsPeriod.MONTH -> "Ciclo mensual consolidado"
+            StatsPeriod.YEAR -> "Histórico anual"
+            else -> "Ritmo operativo semanal"
         }
 
         Row(
@@ -81,11 +78,10 @@ fun StatsPeriodSelector(
             Text(
                 text = rangeLabel,
                 style = RoutineTheme.typography.codeSm.copy(
-                    fontSize = 10.sp, 
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
                 ),
-                color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.8f)
+                color = RoutineTheme.colors.onSurfaceVariant
             )
         }
     }
@@ -98,17 +94,24 @@ private fun ObsidianPeriodButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val activeBorder = RoutineTheme.colors.primary.copy(alpha = 0.4f)
-    val inactiveBorder = Color.Transparent
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) RoutineTheme.colors.surface3 else Color.Transparent,
+        label = "periodBg"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (isSelected) RoutineTheme.colors.primary else RoutineTheme.colors.onSurfaceVariant,
+        label = "periodText"
+    )
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (isSelected) RoutineTheme.colors.surface2 else Color.Transparent)
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor)
             .border(
                 1.dp,
-                if (isSelected) activeBorder else inactiveBorder,
-                RoundedCornerShape(4.dp)
+                if (isSelected) RoutineTheme.colors.primary.copy(alpha = 0.35f) else Color.Transparent,
+                RoundedCornerShape(6.dp)
             )
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp, horizontal = 4.dp),
@@ -118,10 +121,10 @@ private fun ObsidianPeriodButton(
             text = title,
             style = RoutineTheme.typography.codeSm.copy(
                 fontSize = 11.sp,
-                letterSpacing = 1.sp,
+                letterSpacing = 0.8.sp,
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
             ),
-            color = if (isSelected) RoutineTheme.colors.primary else RoutineTheme.colors.onSurfaceVariant
+            color = textColor
         )
     }
 }

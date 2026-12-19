@@ -33,11 +33,13 @@ import kotlinx.coroutines.delay
 fun RoutineToastHost(
     message: String?,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
 ) {
-    LaunchedEffect(message) {
+    LaunchedEffect(message, actionLabel) {
         if (message != null) {
-            delay(2500)
+            delay(if (actionLabel != null) 3800L else 2500L)
             onDismiss()
         }
     }
@@ -100,6 +102,27 @@ fun RoutineToastHost(
                             ),
                             color = RoutineTheme.colors.onSurface
                         )
+                    }
+
+                    if (!actionLabel.isNullOrBlank() && onAction != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                onAction()
+                                onDismiss()
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                        ) {
+                            Text(
+                                text = actionLabel.uppercase(),
+                                style = RoutineTheme.typography.labelCaps.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = RoutineTheme.colors.primary
+                            )
+                        }
                     }
                 }
             }

@@ -19,7 +19,7 @@ import com.alan.routineos.data.local.entities.*
         DeadlineEntity::class,
         NoteEntity::class,
     ],
-    version = 10,
+    version = 12,
     exportSchema = true
 )
 abstract class RoutineOSDatabase : RoomDatabase() {
@@ -34,6 +34,33 @@ abstract class RoutineOSDatabase : RoomDatabase() {
     abstract fun backlogItemDao(): BacklogItemDao
     abstract fun deadlineDao(): DeadlineDao
     abstract fun noteDao(): NoteDao
+}
+
+val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE activity_definitions ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE activity_definitions ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+        db.execSQL("ALTER TABLE activity_definitions ADD COLUMN moduleType TEXT NOT NULL DEFAULT 'NONE'")
+
+        db.execSQL("ALTER TABLE activity_nodes ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE activity_nodes ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+
+        db.execSQL("ALTER TABLE daily_instances ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE daily_instances ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE daily_instances ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+        db.execSQL("ALTER TABLE daily_instances ADD COLUMN timezone TEXT NOT NULL DEFAULT 'UTC'")
+        db.execSQL("ALTER TABLE daily_instances ADD COLUMN moduleType TEXT NOT NULL DEFAULT 'NONE'")
+
+        db.execSQL("ALTER TABLE activity_executions ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE activity_executions ADD COLUMN isDeleted INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE activity_executions ADD COLUMN syncStatus TEXT NOT NULL DEFAULT 'SYNCED'")
+    }
+}
+
+val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE daily_instances ADD COLUMN isAlarm INTEGER NOT NULL DEFAULT 0")
+    }
 }
 
 val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {

@@ -30,10 +30,13 @@ data class DataStorageStats(
 
 data class NotificationPreferences(
     val reminderAlarms: Boolean = true,
+    val exactStartAlert: Boolean = true,
     val routineAdvanceNotice: Boolean = true,
     val advanceNoticeMinutes: Int = 15,
     val hapticFeedback: Boolean = true,
-    val morningBriefing: Boolean = true
+    val morningBriefing: Boolean = true,
+    val middayCheckIn: Boolean = true,
+    val eveningReview: Boolean = true
 )
 
 data class AppearancePreferences(

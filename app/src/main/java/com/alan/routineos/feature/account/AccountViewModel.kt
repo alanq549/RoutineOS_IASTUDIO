@@ -2,6 +2,9 @@ package com.alan.routineos.feature.account
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alan.routineos.core.notification.NotificationPreferencesRepository
+import com.alan.routineos.core.notification.RoutineAlarmScheduler
+import com.alan.routineos.core.notification.RoutineNotificationSyncCoordinator
 import com.alan.routineos.data.calendar.GoogleCalendarSyncManager
 import com.alan.routineos.feature.account.data.FakeAccountRepository
 import com.alan.routineos.feature.account.model.*
@@ -19,7 +22,10 @@ class AccountViewModel @Inject constructor(
     private val repository: FakeAccountRepository,
     private val calendarSyncManager: GoogleCalendarSyncManager,
     private val themePreferencesManager: com.alan.routineos.core.designsystem.theme.ThemePreferencesManager,
-    private val authRepository: com.alan.routineos.data.auth.AuthRepository
+    private val authRepository: com.alan.routineos.data.auth.AuthRepository,
+    private val notificationPreferencesRepository: NotificationPreferencesRepository,
+    private val alarmScheduler: RoutineAlarmScheduler,
+    private val notificationSyncCoordinator: RoutineNotificationSyncCoordinator
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountUiState(isLoading = true))
@@ -32,16 +38,32 @@ class AccountViewModel @Inject constructor(
 
     private fun loadData() {
         viewModelScope.launch {
+            val appearanceFlow = combine(
+                themePreferencesManager.accentName,
+                themePreferencesManager.accentHex,
+                themePreferencesManager.highContrast
+            ) { name, hex, contrast ->
+                AppearancePreferences(
+                    accentName = name,
+                    accentHex = hex,
+                    isHighContrast = contrast
+                )
+            }
+
             combine(
                 repository.getUserProfile(),
                 repository.getAccountSections(),
-                calendarSyncManager.calendarState
-            ) { profile, sections, calendarState ->
+                calendarSyncManager.calendarState,
+                notificationPreferencesRepository.preferences,
+                appearanceFlow
+            ) { profile, sections, calendarState, notifPrefs, appearancePrefs ->
                 _uiState.value.copy(
                     isLoading = false,
                     profile = profile,
                     sections = sections,
-                    calendarState = calendarState
+                    calendarState = calendarState,
+                    notificationPrefs = notifPrefs,
+                    appearancePrefs = appearancePrefs
                 )
             }.collect { newState ->
                 _uiState.value = newState
@@ -127,7 +149,7 @@ class AccountViewModel @Inject constructor(
     }
 
     fun onUpdateAppearance(accentName: String, accentHex: String) {
-        themePreferencesManager.setAccentHex(accentHex)
+        themePreferencesManager.setAccentHex(accentHex, accentName)
         _uiState.value = _uiState.value.copy(
             appearancePrefs = _uiState.value.appearancePrefs.copy(
                 accentName = accentName,
@@ -139,26 +161,59 @@ class AccountViewModel @Inject constructor(
         repository.updateAppearanceSubtitle("Oscuro · $accentName")
     }
 
-    fun onUpdateNotifications(
-        reminderAlarms: Boolean,
-        routineAdvanceNotice: Boolean,
-        advanceMinutes: Int,
-        haptic: Boolean,
-        morning: Boolean
-    ) {
-        _uiState.value = _uiState.value.copy(
-            notificationPrefs = NotificationPreferences(
-                reminderAlarms = reminderAlarms,
-                routineAdvanceNotice = routineAdvanceNotice,
-                advanceNoticeMinutes = advanceMinutes,
-                hapticFeedback = haptic,
-                morningBriefing = morning
-            ),
-            activeDialog = null,
-            toastMessage = "Preferencias de notificaciones guardadas"
+    fun onToggleHighContrast(enabled: Boolean) {
+        themePreferencesManager.setHighContrast(enabled)
+        repository.updateAccessibilitySubtitle(
+            if (enabled) "Contraste técnico alto" else "Contraste estándar"
         )
-        val noticeDesc = if (routineAdvanceNotice) "Avisos anticipados (${advanceMinutes}m)" else "Solo a la hora exacta"
-        repository.updateNotificationsSubtitle(noticeDesc)
+    }
+
+    fun onToggleHapticFeedback(enabled: Boolean) {
+        viewModelScope.launch {
+            val updated = _uiState.value.notificationPrefs.copy(hapticFeedback = enabled)
+            notificationPreferencesRepository.updatePreferences(updated)
+        }
+    }
+
+    fun onUpdateNotifications(updated: NotificationPreferences) {
+        viewModelScope.launch {
+            notificationPreferencesRepository.updatePreferences(updated)
+            notificationSyncCoordinator.syncUpcoming()
+            val activeCheckIns = listOfNotNull(
+                if (updated.morningBriefing) "08:30" else null,
+                if (updated.middayCheckIn) "14:00" else null,
+                if (updated.eveningReview) "21:00" else null
+            )
+            val noticeDesc = buildString {
+                append(
+                    if (updated.routineAdvanceNotice) "Avisos ${updated.advanceNoticeMinutes}m antes"
+                    else if (updated.exactStartAlert) "Alerta al iniciar"
+                    else "Solo alarmas"
+                )
+                if (activeCheckIns.isNotEmpty()) {
+                    append(" · Check-ins ${activeCheckIns.joinToString("/")}")
+                }
+            }
+            repository.updateNotificationsSubtitle(noticeDesc)
+            _uiState.value = _uiState.value.copy(
+                notificationPrefs = updated,
+                activeDialog = null,
+                toastMessage = "Preferencias de notificaciones guardadas"
+            )
+        }
+    }
+
+    fun onSendTestNotification() {
+        if (!alarmScheduler.hasNotificationPermission()) {
+            _uiState.value = _uiState.value.copy(
+                toastMessage = "Activa primero el permiso de notificaciones en Ajustes"
+            )
+            return
+        }
+        alarmScheduler.sendTestNotificationNow()
+        _uiState.value = _uiState.value.copy(
+            toastMessage = "Notificación de prueba enviada"
+        )
     }
 
     fun onExportData() {

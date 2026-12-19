@@ -23,5 +23,8 @@ data class ActivityDefinitionEntity(
     val title: String,
     val description: String,
     val systemId: String? = null,
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = "SYNCED",
+    val moduleType: String = "NONE"
 )

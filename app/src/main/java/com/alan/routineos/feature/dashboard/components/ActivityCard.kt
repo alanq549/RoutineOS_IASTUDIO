@@ -51,9 +51,9 @@ fun ActivityCard(
     var showMenu by remember { mutableStateOf(false) }
 
     Surface(
-        color = RoutineTheme.colors.surface1, // surface-container-low #181c23
+        color = RoutineTheme.colors.surface1,
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.4f)),
+        border = BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.35f)),
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)

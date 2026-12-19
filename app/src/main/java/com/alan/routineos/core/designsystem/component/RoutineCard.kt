@@ -15,7 +15,8 @@ fun RoutineCard(
     shape: Shape = RoutineTheme.shapes.medium,
     containerColor: Color = RoutineTheme.colors.surface1,
     contentColor: Color = RoutineTheme.colors.onSurface,
-    border: BorderStroke? = BorderStroke(1.dp, RoutineTheme.colors.border),
+    border: BorderStroke? = BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.35f)),
+    tonalElevation: androidx.compose.ui.unit.Dp = 0.dp,
     content: @Composable () -> Unit
 ) {
     Surface(
@@ -24,6 +25,7 @@ fun RoutineCard(
         color = containerColor,
         contentColor = contentColor,
         border = border,
+        tonalElevation = tonalElevation,
         content = content
     )
 }

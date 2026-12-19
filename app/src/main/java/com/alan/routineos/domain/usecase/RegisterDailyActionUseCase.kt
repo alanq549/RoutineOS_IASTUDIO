@@ -32,17 +32,31 @@ class RegisterDailyActionUseCase @Inject constructor(
     }
 
     private suspend fun handleComplete(entry: HierarchicalTimelineEntry, metadataJson: String) {
-        // Completion allowed on leaf nodes (executable steps) or any Task/Reminder (CHECK)
-        if (entry.children.isNotEmpty() && entry.root.instance.role == DailyInstanceRole.ACTIVITY) return
-        
         val instance = materializeIfVirtual(entry.root)
+
+        // If routine container with sub-steps, complete remaining incomplete children recursively
+        if (entry.children.isNotEmpty()) {
+            entry.children.forEach { child ->
+                val childInstance = child.root.instance
+                val childTargetId = when (val t = childInstance.target) {
+                    is ScheduleTarget.Node -> t.id
+                    is ScheduleTarget.Definition -> t.id
+                    null -> null
+                }
+                val latestChild = when {
+                    childInstance.sourceRuleId != null ->
+                        repository.getDailyInstanceBySourceRule(childInstance.sourceRuleId, childInstance.scheduledDate)
+                    childTargetId != null ->
+                        repository.getDailyInstanceByTarget(childTargetId, childInstance.scheduledDate)
+                    else -> null
+                }
+                val childStatus = latestChild?.status ?: childInstance.status
+                if (childStatus != DailyInstanceStatus.COMPLETED && childStatus != DailyInstanceStatus.OMITTED) {
+                    handleComplete(child, metadataJson)
+                }
+            }
+        }
         
-        // Reminder instances (which don't have a distinct NOTIFY protocol now) shouldn't produce executions if they aren't meant to be executable.
-        // But to protect executions, any instance with reminder only metadata but no executable protocol shouldn't be completed here, 
-        // or we guarantee it doesn't write execution if it's pure reminder metadata. 
-        // Actually, if it has a valid operational protocol like CHECK or TIMER, it writes history.
-        // If it's a pure reminder metadata item with no title or title but purely for warning attention, it shouldn't produce execution.
-        // Let's protect it based on an explicit check or rule if needed. For now, just save status and execution.
         repository.upsertDailyInstance(instance.copy(status = DailyInstanceStatus.COMPLETED))
         
         // Register execution for the fact history (Blindaje de Historial CHECK/TIMER)

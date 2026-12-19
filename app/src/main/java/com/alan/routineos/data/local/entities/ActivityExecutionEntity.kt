@@ -38,5 +38,8 @@ data class ActivityExecutionEntity(
     // V6 Snapshots for historical integrity
     val activityIdSnapshot: String,
     val systemIdSnapshot: String?,
-    val titleSnapshot: String
+    val titleSnapshot: String,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = "SYNCED"
 )

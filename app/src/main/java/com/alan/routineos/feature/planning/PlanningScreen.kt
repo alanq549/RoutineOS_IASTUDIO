@@ -105,6 +105,8 @@ fun PlanningScreen(
     onAssignBacklogItemToDay: (BacklogItem) -> Unit = {},
     onCreateBacklogItem: (String) -> Unit = {},
     onDeleteBacklogItem: (String) -> Unit = {},
+    toastMessage: String? = null,
+    onDismissToast: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var moveTargetId by remember { mutableStateOf<String?>(null) }
@@ -230,16 +232,14 @@ fun PlanningScreen(
                 subtitle = if (uiState.timelineEntries.isNotEmpty()) "${uiState.timelineEntries.size} Bloques Activos" else null
             ) {
                 if (unscheduledTasks.isEmpty() && uiState.timelineEntries.isEmpty()) {
-                    EmptySectionMessage("Sin eventos programados")
+                    EmptySectionMessage("Sin eventos programados", onAction = onAddEventClick)
                 } else {
-                    // Stitch Base Spine: Sharp and Dark to allow semantic signal layers to pop
-                    val spineNeutral = Color(0xFF0F172A)
+                    val spineNeutral = RoutineTheme.colors.border.copy(alpha = 0.55f)
                     
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .drawBehind {
-                                // 1. Draw Global Neutral Spine Line (36dp axis)
                                 val x = 36.dp.toPx()
                                 drawLine(
                                     color = spineNeutral,
@@ -293,21 +293,22 @@ fun PlanningScreen(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(start = RoutineTheme.spacing.md, bottom = 20.dp)
-                .padding(end = 84.dp),
+                .padding(end = 88.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 onClick = { showBacklogSheet = true },
-                color = RoutineTheme.colors.surface2,
+                color = RoutineTheme.colors.surface2.copy(alpha = 0.94f),
                 shape = RoutineTheme.shapes.pill,
+                shadowElevation = 6.dp,
                 border = BorderStroke(
                     1.dp,
-                    if (uiState.openBacklogItems.isNotEmpty()) RoutineTheme.colors.primary.copy(alpha = 0.5f) else RoutineTheme.colors.border
+                    if (uiState.openBacklogItems.isNotEmpty()) RoutineTheme.colors.primary.copy(alpha = 0.5f) else RoutineTheme.colors.border.copy(alpha = 0.6f)
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -319,7 +320,7 @@ fun PlanningScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "PENDIENTES (${uiState.openBacklogItems.size})",
-                        style = RoutineTheme.typography.labelCaps.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         color = RoutineTheme.colors.onSurface
                     )
                 }
@@ -327,12 +328,13 @@ fun PlanningScreen(
 
             Surface(
                 onClick = { showCatalogSheet = true },
-                color = RoutineTheme.colors.surface2,
+                color = RoutineTheme.colors.surface2.copy(alpha = 0.94f),
                 shape = RoutineTheme.shapes.pill,
-                border = BorderStroke(1.dp, RoutineTheme.colors.border)
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.6f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -344,7 +346,7 @@ fun PlanningScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "RUTINAS",
-                        style = RoutineTheme.typography.labelCaps.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
                         color = RoutineTheme.colors.onSurface
                     )
                 }
@@ -354,8 +356,7 @@ fun PlanningScreen(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(RoutineTheme.spacing.lg)
-                .padding(bottom = 16.dp),
+                .padding(end = 20.dp, bottom = 16.dp),
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -369,7 +370,7 @@ fun PlanningScreen(
                     Text(
                         text = "HOY",
                         modifier = Modifier.padding(horizontal = 12.dp),
-                        style = RoutineTheme.typography.labelCaps.copy(fontWeight = FontWeight.Bold)
+                        style = RoutineTheme.typography.codeSm.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -377,8 +378,8 @@ fun PlanningScreen(
             FloatingActionButton(
                 onClick = onAddEventClick,
                 containerColor = RoutineTheme.colors.primary,
-                contentColor = Color.Black,
-                shape = RoutineTheme.shapes.pill
+                contentColor = RoutineTheme.colors.onPrimary,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
@@ -386,6 +387,12 @@ fun PlanningScreen(
                 )
             }
         }
+
+        com.alan.routineos.core.designsystem.component.RoutineToastHost(
+            message = toastMessage,
+            onDismiss = onDismissToast,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 
     if (showCatalogSheet) {
@@ -517,11 +524,13 @@ private fun PlanningSection(
 }
 
 @Composable
-private fun EmptySectionMessage(message: String) {
+private fun EmptySectionMessage(message: String, onAction: (() -> Unit)? = null) {
     RoutineEmptyState(
         title = message,
-        description = "Usa el botón + para programar actividades o pendientes",
+        description = "Usa el botón + para programar actividades, tareas o pendientes",
         icon = Icons.Default.CalendarToday,
+        actionLabel = if (onAction != null) "Programar bloque" else null,
+        onAction = onAction,
         modifier = Modifier.padding(vertical = 12.dp)
     )
 }

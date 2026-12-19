@@ -34,5 +34,7 @@ data class ActivityNodeEntity(
     val position: Int,
     val title: String,
     val description: String = "",
-    val isDeleted: Boolean = false
+    val isDeleted: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = "SYNCED"
 )

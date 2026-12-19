@@ -32,13 +32,19 @@ import com.alan.routineos.core.designsystem.theme.RoutineTheme
 @Composable
 fun ActivityCreationRoute(
     onBack: () -> Unit,
+    onActivityCreated: (String) -> Unit = {},
     viewModel: ActivityCreationViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
 
-    LaunchedEffect(uiState.saveSuccess) {
+    LaunchedEffect(uiState.saveSuccess, uiState.createdActivityId) {
         if (uiState.saveSuccess) {
-            onBack()
+            val createdId = uiState.createdActivityId
+            if (createdId != null) {
+                onActivityCreated(createdId)
+            } else {
+                onBack()
+            }
         }
     }
 
@@ -73,7 +79,7 @@ fun ActivityCreationScreen(
         ) {
             Spacer(modifier = Modifier.height(16.dp))
             
-            // Header Protocol Eyebrow
+            // Header Clean Eyebrow
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -87,25 +93,25 @@ fun ActivityCreationScreen(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "BUILDER PROTOCOL v2.4",
+                        text = "CONFIGURACIÓN DE RUTINA",
                         style = RoutineTheme.typography.labelCaps.copy(
-                            letterSpacing = 1.5.sp,
+                            letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             color = RoutineTheme.colors.primary
                         )
                     )
                 }
                 Text(
-                    text = "SYS_READY",
+                    text = "Paso 1 de 2",
                     style = RoutineTheme.typography.codeSm.copy(
-                        fontSize = 10.sp,
-                        color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.6f)
+                        fontSize = 11.sp,
+                        color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.7f)
                     )
                 )
             }
             
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             ActivityFormFields(
                 uiState = uiState,
@@ -159,7 +165,7 @@ fun ActivityFormFields(
     var selectedDispatchMode by remember { mutableIntStateOf(0) }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        // 01 // SISTEMA
+        // 01 Área
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -168,7 +174,7 @@ fun ActivityFormFields(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "01 //",
+                        text = "01",
                         style = RoutineTheme.typography.labelCaps.copy(
                             fontSize = 11.sp, 
                             fontWeight = FontWeight.Black, 
@@ -177,21 +183,21 @@ fun ActivityFormFields(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "SISTEMA / DOMINIO PRIMARIO",
+                        text = "ÁREA O CATEGORÍA",
                         style = RoutineTheme.typography.labelCaps.copy(fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
                         color = RoutineTheme.colors.onSurface
                     )
                 }
                 Text(
-                    text = "SYS_ID: #00",
-                    style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.5f))
+                    text = "Opcional",
+                    style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.6f))
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
             
             if (uiState.allSystems.isEmpty()) {
                 Text(
-                    "No hay sistemas configurados.",
+                    "No hay áreas configuradas todavía.",
                     style = RoutineTheme.typography.bodyBase.copy(fontSize = 12.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.5f))
                 )
             } else {
@@ -217,7 +223,7 @@ fun ActivityFormFields(
             }
         }
 
-        // 02 // TÍTULO DE LA RUTINA
+        // 02 Nombre de la rutina
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,7 +232,7 @@ fun ActivityFormFields(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "02 //",
+                        text = "02",
                         style = RoutineTheme.typography.labelCaps.copy(
                             fontSize = 11.sp, 
                             fontWeight = FontWeight.Black, 
@@ -235,13 +241,13 @@ fun ActivityFormFields(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "TÍTULO DE LA RUTINA",
+                        text = "NOMBRE DE LA RUTINA",
                         style = RoutineTheme.typography.labelCaps.copy(fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
                         color = RoutineTheme.colors.onSurface
                     )
                 }
                 Text(
-                    text = "ACT-TMPL",
+                    text = "Requerido",
                     style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp, color = RoutineTheme.colors.primary)
                 )
             }
@@ -277,11 +283,11 @@ fun ActivityFormFields(
             )
         }
 
-        // 03 // PROPÓSITO & FUNCIÓN SISTÉMICA
+        // 03 Propósito
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "03 //",
+                    text = "03",
                     style = RoutineTheme.typography.labelCaps.copy(
                         fontSize = 11.sp, 
                         fontWeight = FontWeight.Black, 
@@ -290,7 +296,7 @@ fun ActivityFormFields(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "PROPÓSITO & FUNCIÓN SISTÉMICA",
+                    text = "OBJETIVO O PROPÓSITO",
                     style = RoutineTheme.typography.labelCaps.copy(fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
                     color = RoutineTheme.colors.onSurface
                 )
@@ -300,7 +306,7 @@ fun ActivityFormFields(
                 value = uiState.description,
                 onValueChange = onDescriptionChanged,
                 placeholder = { 
-                    Text("Describe qué objetivo cumple esta rutina dentro de tu sistema...", fontSize = 13.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.35f)) 
+                    Text("Describe brevemente el objetivo de esta rutina...", fontSize = 13.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.35f)) 
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -319,10 +325,10 @@ fun ActivityFormFields(
             )
         }
 
-        // VISUAL GRAPHIC ANCHOR: PIPELINE FLOW PREVIEW (Stitch V3)
+        // Preview de estructura de ejecución
         PipelineFlowPreview()
 
-        // 04 // MECANISMO DE DESPACHO TEMPORAL
+        // 04 Modalidad de Horario
         Column {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -331,7 +337,7 @@ fun ActivityFormFields(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "04 //",
+                        text = "04",
                         style = RoutineTheme.typography.labelCaps.copy(
                             fontSize = 11.sp, 
                             fontWeight = FontWeight.Black, 
@@ -340,14 +346,14 @@ fun ActivityFormFields(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "MECANISMO DE DESPACHO TEMPORAL",
+                        text = "MODALIDAD DE HORARIO",
                         style = RoutineTheme.typography.labelCaps.copy(fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
                         color = RoutineTheme.colors.onSurface
                     )
                 }
                 Text(
-                    text = "DISPATCH_MODE",
-                    style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.5f))
+                    text = "Preferencia",
+                    style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp, color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.6f))
                 )
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -355,21 +361,21 @@ fun ActivityFormFields(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 DispatchStrategyRow(
                     title = "Sin Horario Rígido (Ventana Flexible)",
-                    description = "El algoritmo encaja el bloque según huecos libres del día.",
+                    description = "El cronograma adapta el bloque según tus espacios libres del día.",
                     icon = Icons.Default.HourglassEmpty,
                     isSelected = selectedDispatchMode == 0,
                     onClick = { selectedDispatchMode = 0 }
                 )
                 DispatchStrategyRow(
                     title = "Hora Específica Fija",
-                    description = "Ancla inamovible (Ej. 07:00 AM exacto en el cronograma).",
+                    description = "Fijar a una hora exacta en el cronograma diario.",
                     icon = Icons.Default.Alarm,
                     isSelected = selectedDispatchMode == 1,
                     onClick = { selectedDispatchMode = 1 }
                 )
                 DispatchStrategyRow(
                     title = "Hábito Encadenado",
-                    description = "Se dispara inmediatamente tras completar otra actividad.",
+                    description = "Se activa automáticamente al completar otra rutina previa.",
                     icon = Icons.Default.Link,
                     isSelected = selectedDispatchMode == 2,
                     onClick = { selectedDispatchMode = 2 }
@@ -377,7 +383,7 @@ fun ActivityFormFields(
             }
         }
 
-        // INFORMATIVE SYSTEM DIRECTIVE BANNER
+        // Banner informativo amigable
         Surface(
             color = RoutineTheme.colors.surface2.copy(alpha = 0.7f),
             shape = RoutineTheme.shapes.small,
@@ -388,14 +394,14 @@ fun ActivityFormFields(
                 verticalAlignment = Alignment.Top
             ) {
                 Icon(
-                    imageVector = Icons.Default.Terminal,
+                    imageVector = Icons.Default.AccountTree,
                     contentDescription = null,
                     tint = RoutineTheme.colors.primary,
                     modifier = Modifier.size(18.dp).padding(top = 2.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = "Al confirmar, el motor registrará esta rutina y desplegará el editor de pasos para pautar subtareas, descansos y reglas de repetición.",
+                    text = "Al guardar, entrarás directamente a la rutina para agregar subtareas, tiempos estimados y pautas de repetición.",
                     style = RoutineTheme.typography.bodyBase.copy(fontSize = 12.sp, lineHeight = 17.sp),
                     color = RoutineTheme.colors.onSurfaceVariant
                 )

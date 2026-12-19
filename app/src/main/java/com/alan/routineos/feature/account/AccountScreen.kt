@@ -41,7 +41,10 @@ fun AccountScreen(
     onDisconnectCalendar: () -> Unit,
     onConnectCalendar: () -> Unit,
     onSelectAccent: (String, String) -> Unit,
-    onSaveNotifications: (Boolean, Boolean, Int, Boolean, Boolean) -> Unit,
+    onSaveNotifications: (com.alan.routineos.feature.account.model.NotificationPreferences) -> Unit,
+    onSendTestNotification: () -> Unit = {},
+    onToggleHighContrast: (Boolean) -> Unit = {},
+    onToggleHapticFeedback: (Boolean) -> Unit = {},
     onExportData: () -> Unit,
     onClearHistory: () -> Unit,
     onLogoutClick: () -> Unit,
@@ -224,6 +227,7 @@ fun AccountScreen(
             NotificationsSheet(
                 prefs = uiState.notificationPrefs,
                 onSave = onSaveNotifications,
+                onSendTestNotification = onSendTestNotification,
                 onDismiss = onDismissDialog
             )
         }
@@ -244,7 +248,9 @@ fun AccountScreen(
         AccountDialogType.ACCESSIBILITY -> {
             AccessibilityDialog(
                 isHighContrast = uiState.appearancePrefs.isHighContrast,
-                onToggleHighContrast = { },
+                hapticFeedback = uiState.notificationPrefs.hapticFeedback,
+                onToggleHighContrast = onToggleHighContrast,
+                onToggleHapticFeedback = onToggleHapticFeedback,
                 onDismiss = onDismissDialog
             )
         }

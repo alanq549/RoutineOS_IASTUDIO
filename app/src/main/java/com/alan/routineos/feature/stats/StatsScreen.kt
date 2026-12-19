@@ -20,10 +20,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.alan.routineos.core.designsystem.component.RoutineCard
 import com.alan.routineos.core.designsystem.component.RoutineEmptyState
 import com.alan.routineos.core.designsystem.component.RoutineScaffold
 import com.alan.routineos.core.designsystem.theme.RoutineTheme
@@ -74,7 +74,7 @@ private fun StatsHeader(
     modifier: Modifier = Modifier,
     onNavigateToAccount: (() -> Unit)? = null
 ) {
-    val borderColor = RoutineTheme.colors.border.copy(alpha = 0.4f)
+    val borderColor = RoutineTheme.colors.border.copy(alpha = 0.35f)
 
     Box(
         modifier = modifier
@@ -90,7 +90,7 @@ private fun StatsHeader(
             }
             .statusBarsPadding()
             .padding(horizontal = RoutineTheme.spacing.marginMobile)
-            .padding(top = RoutineTheme.spacing.md, bottom = 12.dp)
+            .padding(top = RoutineTheme.spacing.md, bottom = 14.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -108,39 +108,35 @@ private fun StatsHeader(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "MÉTRICAS Y RENDIMIENTO",
-                            style = RoutineTheme.typography.labelCaps.copy(letterSpacing = 1.5.sp, fontSize = 10.sp),
+                            style = RoutineTheme.typography.codeSm.copy(letterSpacing = 1.2.sp, fontSize = 10.sp),
                             color = RoutineTheme.colors.primary,
                             fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "// SYS_TELEMETRY",
-                            style = RoutineTheme.typography.codeSm.copy(fontSize = 9.sp),
-                            color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.5f)
                         )
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Estadísticas",
-                        style = RoutineTheme.typography.displayLarge.copy(fontSize = 30.sp),
+                        style = RoutineTheme.typography.displayLarge.copy(fontSize = 28.sp),
                         color = RoutineTheme.colors.onSurface,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
                 if (onNavigateToAccount != null) {
-                    IconButton(onClick = onNavigateToAccount) {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(RoutineTheme.colors.surface2, CircleShape)
-                                .border(1.dp, RoutineTheme.colors.border, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
+                    Surface(
+                        onClick = onNavigateToAccount,
+                        shape = CircleShape,
+                        color = RoutineTheme.colors.surface2,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("stats_account_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = "Cuenta",
-                                tint = RoutineTheme.colors.onSurfaceVariant,
+                                tint = RoutineTheme.colors.onSurface,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -215,33 +211,36 @@ private fun StatsScrollableContent(uiState: StatsUiState) {
         }
 
         if (snapshot.deadlinesTotal > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(RoutineTheme.colors.surface1, RoundedCornerShape(8.dp))
-                    .border(1.dp, RoutineTheme.colors.border.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                color = RoutineTheme.colors.surface1,
+                shape = RoutineTheme.shapes.medium,
+                border = androidx.compose.foundation.BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .background(RoutineTheme.colors.primary, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .background(RoutineTheme.colors.primary, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "COMPROMISOS A TIEMPO",
+                            style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.Bold),
+                            color = RoutineTheme.colors.onSurfaceVariant
+                        )
+                    }
                     Text(
-                        text = "COMPROMISOS A TIEMPO",
-                        style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
-                        color = RoutineTheme.colors.onSurfaceVariant
+                        text = "${snapshot.deadlinesMet} / ${snapshot.deadlinesTotal}",
+                        style = RoutineTheme.typography.dataMedium.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                        color = if (snapshot.deadlinesMet == snapshot.deadlinesTotal) RoutineTheme.colors.primary else RoutineTheme.colors.warning
                     )
                 }
-                Text(
-                    text = "${snapshot.deadlinesMet} / ${snapshot.deadlinesTotal}",
-                    style = RoutineTheme.typography.dataMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
-                    color = if (snapshot.deadlinesMet == snapshot.deadlinesTotal) RoutineTheme.colors.primary else RoutineTheme.colors.warning
-                )
             }
         }
 
@@ -256,7 +255,9 @@ private fun StatsScrollableContent(uiState: StatsUiState) {
             when (period) {
                 StatsPeriod.MONTH -> {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        snapshot.monthlyStats.firstOrNull()?.let { 
+                        val currentYm = java.time.YearMonth.now()
+                        val monthStats = snapshot.monthlyStats.find { it.yearMonth == currentYm } ?: snapshot.monthlyStats.firstOrNull()
+                        monthStats?.let { 
                             MonthlyCycleView(monthStats = it)
                         }
                         if (snapshot.systemAdherence.isNotEmpty()) {
@@ -269,7 +270,7 @@ private fun StatsScrollableContent(uiState: StatsUiState) {
                 }
                 StatsPeriod.YEAR -> {
                     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        YearlyCycleView(year = "2026", months = snapshot.monthlyStats)
+                        YearlyCycleView(year = java.time.LocalDate.now().year.toString(), months = snapshot.monthlyStats)
                         if (snapshot.systemAdherence.isNotEmpty()) {
                             AdherenceList(
                                 title = "Adherencia por Área",
@@ -288,19 +289,19 @@ private fun StatsScrollableContent(uiState: StatsUiState) {
 
 @Composable
 private fun HudMetricCard(
-    label: String, 
-    value: String, 
+    label: String,
+    value: String,
     modifier: Modifier = Modifier,
     accent: Color = RoutineTheme.colors.primary,
     codeHint: String = ""
 ) {
     Surface(
         color = RoutineTheme.colors.surface1,
-        shape = RoundedCornerShape(8.dp),
-        border = androidx.compose.foundation.BorderStroke(1.dp, RoutineTheme.colors.border),
+        shape = RoutineTheme.shapes.medium,
+        border = androidx.compose.foundation.BorderStroke(1.dp, RoutineTheme.colors.border.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -312,31 +313,25 @@ private fun HudMetricCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(5.dp)
+                            .size(6.dp)
                             .background(accent, CircleShape)
                     )
                     Text(
                         text = label,
                         style = RoutineTheme.typography.codeSm.copy(
-                            fontSize = 9.sp, 
-                            letterSpacing = 1.sp, 
+                            fontSize = 10.sp,
+                            letterSpacing = 0.8.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.7f)
-                    )
-                }
-                if (codeHint.isNotBlank()) {
-                    Text(
-                        text = codeHint,
-                        style = RoutineTheme.typography.codeSm.copy(fontSize = 8.sp, color = RoutineTheme.colors.border)
+                        color = RoutineTheme.colors.onSurfaceVariant
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = value,
                 style = RoutineTheme.typography.dataHero.copy(
-                    fontSize = 20.sp, 
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.02).sp
                 ),
@@ -348,10 +343,15 @@ private fun HudMetricCard(
 
 @Composable
 private fun EmptyStatsView() {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = RoutineTheme.spacing.marginMobile),
+        contentAlignment = Alignment.Center
+    ) {
         RoutineEmptyState(
             title = "Sin actividad registrada",
-            description = "No hay ocurrencias registradas en este periodo",
+            description = "Completa actividades o rutinas en la pestaña Hoy para ver tu progreso y tendencias.",
             icon = Icons.Default.Insights
         )
     }

@@ -79,7 +79,14 @@ fun AppNavHost(
         }
 
         composable(AppRoutes.ActivityCreation.route) {
-            ActivityCreationRoute(onBack = { navController.popBackStack() })
+            ActivityCreationRoute(
+                onBack = { navController.popBackStack() },
+                onActivityCreated = { activityId ->
+                    navController.navigate(AppRoutes.ActivityDetail.createRoute(activityId)) {
+                        popUpTo(AppRoutes.ActivityCreation.route) { inclusive = true }
+                    }
+                }
+            )
         }
 
         composable(

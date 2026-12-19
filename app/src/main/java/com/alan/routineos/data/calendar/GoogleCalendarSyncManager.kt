@@ -19,6 +19,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -64,12 +65,16 @@ class GoogleCalendarSyncManager @Inject constructor(
 
     private val activeSyncedIds = Collections.synchronizedSet(mutableSetOf<String>())
 
+    private var debounceJob: Job? = null
+
     private val calendarObserver = object : android.database.ContentObserver(
         android.os.Handler(android.os.Looper.getMainLooper())
     ) {
         override fun onChange(selfChange: Boolean) {
             super.onChange(selfChange)
-            scope.launch {
+            debounceJob?.cancel()
+            debounceJob = scope.launch {
+                delay(800)
                 if (_calendarState.value.isConnected && _calendarState.value.projectEventsInPlanning) {
                     performSync(isBackground = true)
                 }
@@ -81,6 +86,11 @@ class GoogleCalendarSyncManager @Inject constructor(
         try {
             context.contentResolver.registerContentObserver(
                 CalendarContract.Events.CONTENT_URI,
+                true,
+                calendarObserver
+            )
+            context.contentResolver.registerContentObserver(
+                CalendarContract.Instances.CONTENT_URI,
                 true,
                 calendarObserver
             )
@@ -97,7 +107,7 @@ class GoogleCalendarSyncManager @Inject constructor(
                 performSync()
             }
             while (isActive) {
-                delay(300_000) // Lightweight 5-min fallback; ContentObserver handles instant updates
+                delay(60_000) // 1-min background refresh; ContentObserver handles instant updates
                 if (_calendarState.value.isConnected && _calendarState.value.projectEventsInPlanning) {
                     performSync(isBackground = true)
                 }
@@ -106,12 +116,14 @@ class GoogleCalendarSyncManager @Inject constructor(
     }
 
     suspend fun syncNow() {
+        _calendarState.value = _calendarState.value.copy(isSyncing = true)
         try {
             android.content.ContentResolver.requestSync(
                 null,
                 CalendarContract.AUTHORITY,
                 android.os.Bundle.EMPTY
             )
+            delay(1500)
         } catch (_: Exception) {
             // Best-effort system calendar sync
         }
@@ -183,10 +195,29 @@ class GoogleCalendarSyncManager @Inject constructor(
             activeSyncedIds.remove(id)
         }
 
-        // Upsert current real calendar events into Room
+        // Upsert current real calendar events into Room, preserving user completion status
+        val existingById = activityRepository.getDailyInstancesForDateRange(
+            LocalDate.now().minusDays(7).toEpochDay(),
+            LocalDate.now().plusDays(30).toEpochDay()
+        ).first().associateBy { it.id }
+
+        val completedInstanceIds = activityRepository.getAllExecutions()
+            .first()
+            .map { it.dailyInstanceId }
+            .toSet()
+
         deviceInstances.forEach { instance ->
             activeSyncedIds.add(instance.id)
-            activityRepository.upsertDailyInstance(instance)
+            val existing = existingById[instance.id]
+            val isCompleted = existing?.status == DailyInstanceStatus.COMPLETED || instance.id in completedInstanceIds
+            val toSave = if (isCompleted) {
+                instance.copy(status = DailyInstanceStatus.COMPLETED)
+            } else if (existing != null) {
+                instance.copy(status = existing.status)
+            } else {
+                instance
+            }
+            activityRepository.upsertDailyInstance(toSave)
         }
 
         // Schedule 10-minute advance tray notifications for synced calendar events
@@ -218,11 +249,12 @@ class GoogleCalendarSyncManager @Inject constructor(
                 CalendarContract.Instances.END,
                 CalendarContract.Instances.ALL_DAY
             )
-            context.contentResolver.query(builder.build(), projection, null, null, null)?.use { cursor ->
+            val selection = "${CalendarContract.Instances.VISIBLE} = 1 AND ${CalendarContract.Instances.STATUS} != ${CalendarContract.Instances.STATUS_CANCELED}"
+            context.contentResolver.query(builder.build(), projection, selection, null, null)?.use { cursor ->
                 val titleIdx = cursor.getColumnIndex(CalendarContract.Instances.TITLE)
                 val beginIdx = cursor.getColumnIndex(CalendarContract.Instances.BEGIN)
                 val endIdx = cursor.getColumnIndex(CalendarContract.Instances.END)
-                val idIdx = cursor.getColumnIndex(CalendarContract.Instances._ID)
+                val eventIdIdx = cursor.getColumnIndex(CalendarContract.Instances.EVENT_ID)
                 val allDayIdx = cursor.getColumnIndex(CalendarContract.Instances.ALL_DAY)
 
                 while (cursor.moveToNext()) {
@@ -232,7 +264,7 @@ class GoogleCalendarSyncManager @Inject constructor(
                     val title = cursor.getString(titleIdx)?.takeIf { it.isNotBlank() } ?: "Evento de Calendario"
                     val begin = cursor.getLong(beginIdx)
                     val end = cursor.getLong(endIdx)
-                    val id = cursor.getLong(idIdx)
+                    val eventId = if (eventIdIdx != -1) cursor.getLong(eventIdIdx) else 0L
 
                     val zdtBegin = Instant.ofEpochMilli(begin).atZone(ZoneId.systemDefault())
                     val zdtEnd = Instant.ofEpochMilli(end).atZone(ZoneId.systemDefault())
@@ -242,7 +274,7 @@ class GoogleCalendarSyncManager @Inject constructor(
 
                     results.add(
                         DailyInstance(
-                            id = "device_gcal_$id",
+                            id = "device_gcal_${eventId}_$begin",
                             target = null,
                             scheduledDate = epochDay,
                             titleSnapshot = title,

@@ -19,12 +19,17 @@ fun TodayRoute(
         onExpandClick = viewModel::toggleExpand,
         onMetadataCaptured = viewModel::onMetadataCaptured,
         onCloseCapture = viewModel::onCloseCapture,
-        onAddAdHoc = { title, start, end, deadline -> viewModel.onAddAdHoc(title, start, null, end, deadline) },
+        onAddAdHoc = { title, role, start, end, deadline, isAlarm, reminderRel -> 
+            viewModel.onAddAdHoc(title, role, start, end, deadline, null, isAlarm, reminderRel) 
+        },
         onEditSpontaneous = viewModel::onEditSpontaneous,
         onDismissSpontaneousEditor = viewModel::onDismissSpontaneousEditor,
         onDeleteInstance = viewModel::onDeleteInstance,
         onUpdateInstanceTitle = viewModel::onUpdateInstanceTitle,
         onUpdateInstanceSchedule = viewModel::onUpdateInstanceSchedule,
+        onUpdateInstanceRole = viewModel::onUpdateInstanceRole,
+        onUpdateInstanceReminder = viewModel::onUpdateInstanceReminder,
+        onUpdateInstanceAlarm = viewModel::onUpdateInstanceAlarm,
         onConfirmPendingMove = viewModel::onConfirmPendingMove,
         onCancelPendingMove = viewModel::onCancelPendingMove,
         uiEvent = viewModel.uiEvent,

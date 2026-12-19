@@ -13,6 +13,7 @@ import com.alan.routineos.domain.repository.ActivityRepository
 import com.alan.routineos.domain.usecase.*
 import com.alan.routineos.feature.dashboard.model.ActivityNodeUiProjection
 import com.alan.routineos.feature.dashboard.model.toUiProjection
+import com.alan.routineos.core.notification.RoutineNotificationSyncCoordinator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
@@ -60,7 +61,8 @@ class ActivityDetailViewModel @Inject constructor(
     private val restoreBranchUseCase: RestoreBranchUseCase,
     private val assignActivityToSystemUseCase: AssignActivityToSystemUseCase,
     private val unassignActivityFromSystemUseCase: UnassignActivityFromSystemUseCase,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    private val notificationSyncCoordinator: RoutineNotificationSyncCoordinator? = null
 ) : ViewModel() {
 
     private val activityId: String = checkNotNull(savedStateHandle["activityId"])
@@ -116,20 +118,20 @@ class ActivityDetailViewModel @Inject constructor(
                 val systems = flows[5] as List<LifeSystem>
                 val allRules = flows[6] as List<ScheduleRule>
 
-                ActivityDetailUiState(
-                    activity = activity,
-                    nodes = tree.toUiProjection(expandedNodes = expanded),
-                    isLoading = false,
-                    isSchedulingSheetOpen = schTarget != null,
-                    schedulingTarget = schTarget,
-                    isMetadataSheetOpen = metaTarget != null,
-                    metadataTarget = metaTarget,
-                    allSystems = systems,
-                    allActivityRules = allRules
-                )
-            }.collect { newState ->
-                _uiState.value = newState
-            }
+                _uiState.update { current ->
+                    current.copy(
+                        activity = activity,
+                        nodes = tree.toUiProjection(expandedNodes = expanded),
+                        isLoading = false,
+                        isSchedulingSheetOpen = schTarget != null,
+                        schedulingTarget = schTarget,
+                        isMetadataSheetOpen = metaTarget != null,
+                        metadataTarget = metaTarget,
+                        allSystems = systems,
+                        allActivityRules = allRules
+                    )
+                }
+            }.collect()
         }
     }
 
@@ -186,6 +188,7 @@ class ActivityDetailViewModel @Inject constructor(
             )
             repository.upsertNode(newNode)
             _uiState.update { it.copy(newNodeTitle = "") }
+            _uiEvent.emit(ActivityDetailUiEvent.ShowSnackbar("Paso añadido con éxito"))
         }
     }
 
@@ -194,6 +197,7 @@ class ActivityDetailViewModel @Inject constructor(
             try {
                 addChildUseCase(parentId, title)
                 expandedNodes.update { it + parentId }
+                _uiEvent.emit(ActivityDetailUiEvent.ShowSnackbar("Sub-paso añadido con éxito"))
             } catch (e: Exception) {
                 _uiEvent.emit(ActivityDetailUiEvent.ShowSnackbar("Error al añadir sub-paso"))
             }
@@ -204,9 +208,16 @@ class ActivityDetailViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 updateNodeUseCase(nodeId, newTitle)
+                _uiEvent.emit(ActivityDetailUiEvent.ShowSnackbar("Paso guardado"))
             } catch (e: Exception) {
                 _uiEvent.emit(ActivityDetailUiEvent.ShowSnackbar("Error al actualizar paso"))
             }
+        }
+    }
+
+    fun onSaveRoutine() {
+        viewModelScope.launch {
+            _uiEvent.emit(ActivityDetailUiEvent.ShowSnackbar("Rutina guardada correctamente"))
         }
     }
 
@@ -293,6 +304,7 @@ class ActivityDetailViewModel @Inject constructor(
     }
 
     fun onOpenMetadata(target: ScheduleTarget) {
+        _uiState.update { it.copy(metadataErrorMessage = null) }
         _metadataTarget.value = target
     }
 
@@ -306,6 +318,7 @@ class ActivityDetailViewModel @Inject constructor(
             try {
                 _uiState.update { it.copy(metadataErrorMessage = null) }
                 repository.upsertMetadataSchema(schema)
+                onCloseMetadata()
                 _uiEvent.emit(ActivityDetailUiEvent.SchedulingUpsertSuccess("Plantilla guardada"))
             } catch (e: IllegalArgumentException) {
                 _uiState.update { it.copy(metadataErrorMessage = e.message ?: "Error de validación") }
@@ -332,6 +345,7 @@ class ActivityDetailViewModel @Inject constructor(
                 _uiState.update { it.copy(schedulingErrorMessage = null) }
                 val isEditing = _uiState.value.targetRules.any { it.id == rule.id }
                 repository.upsertRule(rule)
+                notificationSyncCoordinator?.triggerAsyncSync()
                 _uiEvent.emit(
                     ActivityDetailUiEvent.SchedulingUpsertSuccess(
                         if (isEditing) "Horario actualizado" else "Horario añadido"
@@ -349,6 +363,7 @@ class ActivityDetailViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 repository.deleteRule(rule)
+                notificationSyncCoordinator?.triggerAsyncSync()
                 _uiEvent.emit(
                     ActivityDetailUiEvent.ShowSnackbar(
                         message = "Horario eliminado",

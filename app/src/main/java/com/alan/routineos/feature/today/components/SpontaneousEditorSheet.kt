@@ -55,6 +55,7 @@ fun SpontaneousEditorSheet(
     onRemoveDraftTask: (String) -> Unit = {},
     onUpdateDraftNote: (String) -> Unit = {},
     onUpdateDraftReminder: (Int?, Int?) -> Unit = { _, _ -> },
+    onUpdateAlarm: (Boolean, Int?, Int?) -> Unit = { _, _, _ -> },
     onSetTimeToNow: (String) -> Unit = {},
     onDismiss: () -> Unit,
     unifiedCatalog: List<UnifiedLinkingResult> = emptyList(),
@@ -349,6 +350,107 @@ fun SpontaneousEditorSheet(
                 onClearTime = { onUpdateSchedule(root.id, null, null) },
                 hideEnd = role != EditorRole.EVENT
             )
+
+            // ALARM & ANTICIPATION SECTION
+            Spacer(modifier = Modifier.height(20.dp))
+            SectionHeader("Alarma Despertador")
+            
+            val isAlarmEnabled = root.isAlarm || role == EditorRole.REMINDER
+            val currentRel = root.reminderRel ?: 10
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = RoutineTheme.colors.surface2,
+                border = androidx.compose.foundation.BorderStroke(1.dp, if (isAlarmEnabled) accentColor.copy(alpha = 0.4f) else RoutineTheme.colors.border.copy(alpha = 0.2f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = if (isAlarmEnabled) Icons.Default.Alarm else Icons.Default.Notifications,
+                                contentDescription = null,
+                                tint = if (isAlarmEnabled) accentColor else RoutineTheme.colors.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text(
+                                    text = if (isAlarmEnabled) "Alarma Despertador Activa" else "Alarma Sonora Desactivada",
+                                    style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                                    color = if (isAlarmEnabled) accentColor else RoutineTheme.colors.onSurface
+                                )
+                                Text(
+                                    text = if (isAlarmEnabled) 
+                                        "Despierta la pantalla con sonido continuo sobre el bloqueo" 
+                                    else 
+                                        "Alarma sonora apagada",
+                                    style = RoutineTheme.typography.labelCaps.copy(fontSize = 9.sp),
+                                    color = RoutineTheme.colors.onSurfaceVariant.copy(alpha = 0.7f)
+                                )
+                            }
+                        }
+
+                        Switch(
+                            checked = isAlarmEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdateAlarm(checked, if (checked) currentRel else null, null)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.Black,
+                                checkedTrackColor = accentColor,
+                                uncheckedThumbColor = RoutineTheme.colors.onSurfaceVariant,
+                                uncheckedTrackColor = RoutineTheme.colors.surface1
+                            )
+                        )
+                    }
+
+                    if (isAlarmEnabled) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = "Momento del aviso sonoro:",
+                            style = RoutineTheme.typography.labelCaps.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = RoutineTheme.colors.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ReminderPill(
+                                label = "10 min antes",
+                                isSelected = currentRel == 10,
+                                onClick = { onUpdateAlarm(true, 10, null) },
+                                accentColor = accentColor
+                            )
+                            ReminderPill(
+                                label = "5 min antes",
+                                isSelected = currentRel == 5,
+                                onClick = { onUpdateAlarm(true, 5, null) },
+                                accentColor = accentColor
+                            )
+                            ReminderPill(
+                                label = "Al momento (0m)",
+                                isSelected = currentRel == 0,
+                                onClick = { onUpdateAlarm(true, 0, null) },
+                                accentColor = accentColor
+                            )
+                            ReminderPill(
+                                label = "15 min antes",
+                                isSelected = currentRel == 15,
+                                onClick = { onUpdateAlarm(true, 15, null) },
+                                accentColor = accentColor
+                            )
+                        }
+                    }
+                }
+            }
 
             // DYNAMIC SECTIONS: Sub-tasks (EVENT only)
             AnimatedVisibility(visible = role == EditorRole.EVENT) {

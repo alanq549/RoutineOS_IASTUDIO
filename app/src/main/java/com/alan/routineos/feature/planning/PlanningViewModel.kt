@@ -40,6 +40,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -51,6 +52,7 @@ import java.time.format.TextStyle
 import com.alan.routineos.domain.model.BacklogItem
 import com.alan.routineos.domain.model.BacklogItemStatus
 import com.alan.routineos.domain.usecase.AssignBacklogItemToDayUseCase
+import com.alan.routineos.core.notification.RoutineNotificationSyncCoordinator
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
@@ -63,7 +65,8 @@ class PlanningViewModel @Inject constructor(
     private val registerDailyActionUseCase: RegisterDailyActionUseCase,
     private val simulateMoveUseCase: SimulateMoveUseCase,
     private val addActivityToDayUseCase: AddActivityToDayUseCase,
-    private val assignBacklogItemToDayUseCase: AssignBacklogItemToDayUseCase
+    private val assignBacklogItemToDayUseCase: AssignBacklogItemToDayUseCase,
+    private val notificationSyncCoordinator: RoutineNotificationSyncCoordinator? = null
 ) : ViewModel() {
 
     private val localeES = Locale.forLanguageTag("es-ES")
@@ -84,6 +87,13 @@ class PlanningViewModel @Inject constructor(
     private val _catalogSearchQuery = MutableStateFlow("")
     private val _selectedSemanticTarget = MutableStateFlow<SearchTargetUiModel?>(null)
     private val _selectedContextualOccurrence = MutableStateFlow<TodayTimelineUiModel?>(null)
+
+    private val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    fun dismissToast() {
+        _toastMessage.value = null
+    }
 
     private var currentEntries = listOf<HierarchicalTimelineEntry>()
 
@@ -516,14 +526,23 @@ class PlanningViewModel @Inject constructor(
         val entry = findEntry(instanceId) ?: return
         viewModelScope.launch {
             when {
-                actionType == "SKIP" -> registerDailyActionUseCase(entry, DailyAction.Skip)
-                actionType == "RESET" -> registerDailyActionUseCase(entry, DailyAction.Reset)
+                actionType == "SKIP" -> {
+                    registerDailyActionUseCase(entry, DailyAction.Skip)
+                    notificationSyncCoordinator?.triggerAsyncSync()
+                }
+                actionType == "RESET" -> {
+                    registerDailyActionUseCase(entry, DailyAction.Reset)
+                    notificationSyncCoordinator?.triggerAsyncSync()
+                }
                 actionType.startsWith("MOVE_CONFIRM:") -> {
                     val minutes = actionType.removePrefix("MOVE_CONFIRM:").toInt()
                     onAttemptMove(instanceId, minutes)
                 }
 
-                actionType == "DELETE_INSTANCE" -> repository.deleteDailyInstance(instanceId)
+                actionType == "DELETE_INSTANCE" -> {
+                    repository.deleteDailyInstance(instanceId)
+                    notificationSyncCoordinator?.triggerAsyncSync()
+                }
                 actionType == "EDIT_SPONTANEOUS" -> {
                     // Initialize Drafts
                     _draftTasks.value = entry.associatedItems.map { it.root.instance }
@@ -621,6 +640,7 @@ class PlanningViewModel @Inject constructor(
     private fun performMove(entry: HierarchicalTimelineEntry, newStartTime: Int) {
         viewModelScope.launch {
             registerDailyActionUseCase(entry, DailyAction.Move(newStartTime))
+            notificationSyncCoordinator?.triggerAsyncSync()
         }
     }
 
@@ -644,6 +664,7 @@ class PlanningViewModel @Inject constructor(
     fun onDeleteInstance(id: String) {
         viewModelScope.launch {
             repository.deleteDailyInstance(id)
+            notificationSyncCoordinator?.triggerAsyncSync()
             onDismissSpontaneousEditor()
         }
     }
@@ -691,6 +712,7 @@ class PlanningViewModel @Inject constructor(
         )
         viewModelScope.launch {
             repository.upsertDailyInstance(updated)
+            notificationSyncCoordinator?.triggerAsyncSync()
             // Sync editor state
             if (_editingSpontaneousEntry.value?.root?.instance?.id == id) {
                 _editingSpontaneousEntry.value =
@@ -747,9 +769,9 @@ class PlanningViewModel @Inject constructor(
         } else null
 
         viewModelScope.launch {
-            // Log for debugging
-            println("ALAN: Saving ActivityWithContext. Note exists: ${note != null}")
             repository.upsertActivityWithContext(anchor, tasks, note)
+            notificationSyncCoordinator?.triggerAsyncSync()
+            _toastMessage.value = if (_isCreatingNewEvent.value) "Rutina programada con éxito" else "Cambios guardados con éxito"
             onDismissSpontaneousEditor()
         }
     }
@@ -777,12 +799,16 @@ class PlanningViewModel @Inject constructor(
                 activity = def,
                 date = _selectedDate.value
             )
+            notificationSyncCoordinator?.triggerAsyncSync()
+            _toastMessage.value = "Rutina '${def.title}' añadida al día"
         }
     }
 
     fun onAssignBacklogItemToDay(item: BacklogItem) {
         viewModelScope.launch {
             assignBacklogItemToDayUseCase(item, _selectedDate.value)
+            notificationSyncCoordinator?.triggerAsyncSync()
+            _toastMessage.value = "Pendiente '${item.title}' programado"
         }
     }
 
@@ -797,12 +823,14 @@ class PlanningViewModel @Inject constructor(
                     status = BacklogItemStatus.OPEN
                 )
             )
+            _toastMessage.value = "Pendiente guardado en lista"
         }
     }
 
     fun onDeleteBacklogItem(id: String) {
         viewModelScope.launch {
             repository.deleteBacklogItem(id)
+            _toastMessage.value = "Pendiente eliminado"
         }
     }
 

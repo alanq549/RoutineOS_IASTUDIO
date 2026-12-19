@@ -57,6 +57,7 @@ class OfflineActivityRepository @Inject constructor(
 
     override suspend fun deleteActivityDefinition(activityDefinition: ActivityDefinition) {
         activityDefinitionDao.insertActivityDefinition(activityDefinition.copy(isDeleted = true).toEntity())
+        dailyInstanceDao.deleteInstancesForDefinition(activityDefinition.id)
     }
 
     override fun getNodesForActivityDefinition(activityDefinitionId: String): Flow<List<ActivityNode>> {

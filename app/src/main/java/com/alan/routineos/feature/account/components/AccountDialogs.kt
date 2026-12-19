@@ -1,12 +1,26 @@
 package com.alan.routineos.feature.account.components
 
+import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -14,9 +28,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.alan.routineos.core.designsystem.theme.RoutineTheme
 import com.alan.routineos.feature.account.model.*
 
@@ -321,13 +341,58 @@ fun AppearanceDialog(
 @Composable
 fun NotificationsSheet(
     prefs: NotificationPreferences,
-    onSave: (Boolean, Boolean, Int, Boolean, Boolean) -> Unit,
+    onSave: (NotificationPreferences) -> Unit,
+    onSendTestNotification: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var reminders by remember { mutableStateOf(prefs.reminderAlarms) }
-    var advanceNotice by remember { mutableStateOf(prefs.routineAdvanceNotice) }
-    var haptic by remember { mutableStateOf(prefs.hapticFeedback) }
-    var morning by remember { mutableStateOf(prefs.morningBriefing) }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var reminders by remember(prefs) { mutableStateOf(prefs.reminderAlarms) }
+    var exactStart by remember(prefs) { mutableStateOf(prefs.exactStartAlert) }
+    var advanceNotice by remember(prefs) { mutableStateOf(prefs.routineAdvanceNotice) }
+    var advanceMinutes by remember(prefs) { mutableStateOf(prefs.advanceNoticeMinutes) }
+    var haptic by remember(prefs) { mutableStateOf(prefs.hapticFeedback) }
+    var morning by remember(prefs) { mutableStateOf(prefs.morningBriefing) }
+    var midday by remember(prefs) { mutableStateOf(prefs.middayCheckIn) }
+    var evening by remember(prefs) { mutableStateOf(prefs.eveningReview) }
+
+    fun checkNotificationPerm(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun checkExactAlarmPerm(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
+        val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        return am.canScheduleExactAlarms()
+    }
+
+    fun checkFullScreenPerm(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return true
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        return nm.canUseFullScreenIntent()
+    }
+
+    var hasNotifPerm by remember { mutableStateOf(checkNotificationPerm()) }
+    var hasExactPerm by remember { mutableStateOf(checkExactAlarmPerm()) }
+    var hasFullScreenPerm by remember { mutableStateOf(checkFullScreenPerm()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPerm = checkNotificationPerm()
+                hasExactPerm = checkExactAlarmPerm()
+                hasFullScreenPerm = checkFullScreenPerm()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotifPerm = granted
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -337,79 +402,233 @@ fun NotificationsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = "NOTIFICACIONES & ALARMAS",
-                style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp),
+                text = "NOTIFICACIONES & CHECK-INS",
+                style = RoutineTheme.typography.codeSm.copy(
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
+                ),
                 color = RoutineTheme.colors.primary
             )
             Text(
-                text = "Protocolo de Entrega de Avisos",
+                text = "Protocolo de Entrega y Seguimiento",
                 style = RoutineTheme.typography.headlineMedium.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
                 color = RoutineTheme.colors.onSurface
             )
 
-            // Switch 1
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Diagnóstico de permisos del sistema
+            val allPermissionsOk = hasNotifPerm && hasExactPerm && hasFullScreenPerm
+            Surface(
+                color = if (allPermissionsOk) {
+                    RoutineTheme.colors.primary.copy(alpha = 0.08f)
+                } else {
+                    RoutineTheme.colors.warning.copy(alpha = 0.1f)
+                },
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (allPermissionsOk) RoutineTheme.colors.primary.copy(alpha = 0.3f)
+                    else RoutineTheme.colors.warning.copy(alpha = 0.4f)
+                )
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Alarmas de Recordatorios", style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp), color = RoutineTheme.colors.onSurface)
-                    Text("Sonido a la hora exacta configurada", style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp), color = RoutineTheme.colors.onSurfaceVariant)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (allPermissionsOk) Icons.Default.Verified else Icons.Default.WarningAmber,
+                            contentDescription = null,
+                            tint = if (allPermissionsOk) RoutineTheme.colors.primary else RoutineTheme.colors.warning,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (allPermissionsOk) "Salud de notificaciones óptima" else "Permisos requeridos para entrega puntual",
+                            style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = RoutineTheme.colors.onSurface
+                        )
+                    }
+
+                    if (!hasNotifPerm) {
+                        PermissionStatusActionRow(
+                            label = "Permiso de notificaciones",
+                            onEnable = {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
+                        )
+                    }
+                    if (!hasExactPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        PermissionStatusActionRow(
+                            label = "Alarmas e intervalos exactos",
+                            onEnable = {
+                                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                        )
+                    }
+                    if (!hasFullScreenPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        PermissionStatusActionRow(
+                            label = "Alarmas sobre pantalla bloqueada",
+                            onEnable = {
+                                val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                                runCatching { context.startActivity(intent) }
+                            }
+                        )
+                    }
                 }
-                Switch(checked = reminders, onCheckedChange = { reminders = it })
             }
 
-            // Switch 2
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Aviso Anticipado (15 min antes)", style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp), color = RoutineTheme.colors.onSurface)
-                    Text("Alerta para preparar el inicio del bloque de rutina", style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp), color = RoutineTheme.colors.onSurfaceVariant)
+            // Recordatorios y alertas de actividad
+            NotificationToggleRow(
+                title = "Alarmas de Recordatorios",
+                subtitle = "Sonido a la hora exacta configurada en recordatorios",
+                checked = reminders,
+                onCheckedChange = { reminders = it }
+            )
+
+            NotificationToggleRow(
+                title = "Alerta al iniciar cada bloque",
+                subtitle = "Aviso puntual cuando arranca una rutina o tarea con hora",
+                checked = exactStart,
+                onCheckedChange = { exactStart = it }
+            )
+
+            NotificationToggleRow(
+                title = "Aviso anticipado",
+                subtitle = "Notificación previa para prepararte antes del inicio",
+                checked = advanceNotice,
+                onCheckedChange = { advanceNotice = it }
+            )
+
+            AnimatedVisibility(visible = advanceNotice) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(5, 10, 15, 30).forEach { mins ->
+                        val selected = advanceMinutes == mins
+                        FilterChip(
+                            selected = selected,
+                            onClick = { advanceMinutes = mins },
+                            label = {
+                                Text(
+                                    text = "$mins min",
+                                    style = RoutineTheme.typography.codeSm.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = RoutineTheme.colors.primary.copy(alpha = 0.18f),
+                                selectedLabelColor = RoutineTheme.colors.primary
+                            )
+                        )
+                    }
                 }
-                Switch(checked = advanceNotice, onCheckedChange = { advanceNotice = it })
             }
 
-            // Switch 3
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Respuesta Háptica / Vibración", style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp), color = RoutineTheme.colors.onSurface)
-                    Text("Vibración en acciones de completado y alarmas", style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp), color = RoutineTheme.colors.onSurfaceVariant)
-                }
-                Switch(checked = haptic, onCheckedChange = { haptic = it })
-            }
+            HorizontalDivider(color = RoutineTheme.colors.border.copy(alpha = 0.25f))
 
-            // Switch 4
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Resumen Matutino (08:00 AM)", style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp), color = RoutineTheme.colors.onSurface)
-                    Text("Vista general de los bloques planeados para hoy", style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp), color = RoutineTheme.colors.onSurfaceVariant)
-                }
-                Switch(checked = morning, onCheckedChange = { morning = it })
-            }
+            Text(
+                text = "CHECK-INS PROACTIVOS",
+                style = RoutineTheme.typography.codeSm.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                ),
+                color = RoutineTheme.colors.onSurfaceVariant
+            )
 
-            Spacer(modifier = Modifier.height(10.dp))
+            NotificationToggleRow(
+                title = "Resumen Matutino (08:30)",
+                subtitle = "Vista previa de tus bloques de hoy o aviso si tu día está libre",
+                checked = morning,
+                onCheckedChange = { morning = it }
+            )
+
+            NotificationToggleRow(
+                title = "Check-in de Mediodía (14:00)",
+                subtitle = "Pulso rápido de progreso para no perder el ritmo",
+                checked = midday,
+                onCheckedChange = { midday = it }
+            )
+
+            NotificationToggleRow(
+                title = "Cierre Nocturno (21:00)",
+                subtitle = "Resumen de pendientes restantes y preparación de mañana",
+                checked = evening,
+                onCheckedChange = { evening = it }
+            )
+
+            NotificationToggleRow(
+                title = "Respuesta Háptica / Vibración",
+                subtitle = "Vibración en acciones de completado y alarmas",
+                checked = haptic,
+                onCheckedChange = { haptic = it }
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            OutlinedButton(
+                onClick = onSendTestNotification,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("test_notification_button"),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, RoutineTheme.colors.primary.copy(alpha = 0.45f))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.NotificationsActive,
+                    contentDescription = null,
+                    tint = RoutineTheme.colors.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Probar notificación ahora",
+                    style = RoutineTheme.typography.codeSm.copy(fontWeight = FontWeight.Bold),
+                    color = RoutineTheme.colors.primary
+                )
+            }
 
             Button(
-                onClick = { onSave(reminders, advanceNotice, 15, haptic, morning) },
-                modifier = Modifier.fillMaxWidth().height(44.dp),
-                shape = RoundedCornerShape(8.dp),
+                onClick = {
+                    onSave(
+                        NotificationPreferences(
+                            reminderAlarms = reminders,
+                            exactStartAlert = exactStart,
+                            routineAdvanceNotice = advanceNotice,
+                            advanceNoticeMinutes = advanceMinutes,
+                            hapticFeedback = haptic,
+                            morningBriefing = morning,
+                            middayCheckIn = midday,
+                            eveningReview = evening
+                        )
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("save_notification_prefs_button"),
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = RoutineTheme.colors.primary,
                     contentColor = RoutineTheme.colors.onPrimary
@@ -418,6 +637,63 @@ fun NotificationsSheet(
                 Text("Guardar Preferencias", style = RoutineTheme.typography.codeSm.copy(fontWeight = FontWeight.Bold))
             }
         }
+    }
+}
+
+@Composable
+private fun PermissionStatusActionRow(
+    label: String,
+    onEnable: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp),
+            color = RoutineTheme.colors.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = onEnable,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "Activar",
+                style = RoutineTheme.typography.codeSm.copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                color = RoutineTheme.colors.warning
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                style = RoutineTheme.typography.bodyBase.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                color = RoutineTheme.colors.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = RoutineTheme.typography.codeSm.copy(fontSize = 10.sp),
+                color = RoutineTheme.colors.onSurfaceVariant
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -620,11 +896,13 @@ fun LogoutConfirmationDialog(
 @Composable
 fun AccessibilityDialog(
     isHighContrast: Boolean,
+    hapticFeedback: Boolean,
     onToggleHighContrast: (Boolean) -> Unit,
+    onToggleHapticFeedback: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var highContrast by remember { mutableStateOf(isHighContrast) }
-    var hapticFeedback by remember { mutableStateOf(true) }
+    var highContrast by remember(isHighContrast) { mutableStateOf(isHighContrast) }
+    var haptic by remember(hapticFeedback) { mutableStateOf(hapticFeedback) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -688,8 +966,11 @@ fun AccessibilityDialog(
                         )
                     }
                     Switch(
-                        checked = hapticFeedback,
-                        onCheckedChange = { hapticFeedback = it }
+                        checked = haptic,
+                        onCheckedChange = {
+                            haptic = it
+                            onToggleHapticFeedback(it)
+                        }
                     )
                 }
             }

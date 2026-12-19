@@ -37,5 +37,6 @@ data class DailyInstance(
     val role: DailyInstanceRole = DailyInstanceRole.ACTIVITY,
     val reminderAbs: Int? = null,
     val reminderRel: Int? = null,
-    val associatedInstanceId: String? = null
+    val associatedInstanceId: String? = null,
+    val isAlarm: Boolean = false
 )

@@ -31,7 +31,7 @@ fun MonthlyCycleView(
     monthStats: MonthlyStats,
     modifier: Modifier = Modifier
 ) {
-    var selectedWeekStart by remember { mutableStateOf(monthStats.weeklyStats.lastOrNull()?.startOfWeek) }
+    var selectedWeekStart by remember(monthStats) { mutableStateOf(monthStats.weeklyStats.lastOrNull()?.startOfWeek) }
     val selectedWeek = monthStats.weeklyStats.find { it.startOfWeek == selectedWeekStart } ?: monthStats.weeklyStats.lastOrNull()
 
     Column(

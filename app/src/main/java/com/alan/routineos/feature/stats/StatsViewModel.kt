@@ -54,15 +54,18 @@ class StatsViewModel @Inject constructor(
             StatsPeriod.DAY -> now to now
             StatsPeriod.WEEK -> {
                 val monday = now.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-                monday to now
+                val sunday = monday.plusDays(6)
+                monday to sunday
             }
             StatsPeriod.MONTH -> {
                 val firstOfMonth = now.with(TemporalAdjusters.firstDayOfMonth())
-                firstOfMonth to now
+                val lastOfMonth = now.with(TemporalAdjusters.lastDayOfMonth())
+                firstOfMonth to lastOfMonth
             }
             StatsPeriod.YEAR -> {
                 val firstOfYear = now.with(TemporalAdjusters.firstDayOfYear())
-                firstOfYear to now
+                val lastOfYear = now.with(TemporalAdjusters.lastDayOfYear())
+                firstOfYear to lastOfYear
             }
         }
     }

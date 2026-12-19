@@ -19,16 +19,19 @@ class GetHierarchicalTimelineUseCase @Inject constructor(
         return combine(
             repository.getActivityDefinitions(),
             repository.getAllNodes(),
+            repository.getAllRules(),
             resolveTimelineUseCase(date),
             repository.getNotesForDate(date.toEpochDay()) // Ensure all notes for the day are fetched
-        ) { definitions, allNodes, flatTimeline, allNotes ->
-            buildRecursiveHierarchy(definitions, allNodes, flatTimeline, allNotes, date)
+        ) { definitions, allNodes, allRules, flatTimeline, allNotes ->
+            val nodeIdsWithRules = allRules.mapNotNull { (it.target as? ScheduleTarget.Node)?.id }.toSet()
+            buildRecursiveHierarchy(definitions, allNodes, nodeIdsWithRules, flatTimeline, allNotes, date)
         }
     }
 
     private fun buildRecursiveHierarchy(
         definitions: List<ActivityDefinition>,
         allNodes: List<ActivityNode>,
+        nodeIdsWithRules: Set<String>,
         flatTimeline: List<TimelineEntry>,
         allNotes: List<Note>,
         date: LocalDate
@@ -87,12 +90,12 @@ class GetHierarchicalTimelineUseCase @Inject constructor(
 
         val structuralRoots = rootKeys.flatMap { key ->
             val entries = entryMap[key] ?: createVirtualFromKey(key, nodeMap, defMap, date)?.let { listOf(it) }
-            entries?.map { buildEntryNode(it, nodeMap, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, mutableSetOf()) } ?: emptyList()
+            entries?.map { buildEntryNode(it, nodeMap, nodeIdsWithRules, scheduledKeys, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, mutableSetOf()) } ?: emptyList()
         }
         
         // 3. Ad-hoc roots (instances with target == null and parentInstanceId == null)
         val adHocRoots = adHocEntries.filter { it.instance.parentInstanceId == null }
-            .map { buildEntryNode(it, nodeMap, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, mutableSetOf()) }
+            .map { buildEntryNode(it, nodeMap, nodeIdsWithRules, scheduledKeys, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, mutableSetOf()) }
 
         return (structuralRoots + adHocRoots).sortedBy { it.effectiveStartTimeMinutes ?: Int.MAX_VALUE }
     }
@@ -157,6 +160,8 @@ class GetHierarchicalTimelineUseCase @Inject constructor(
     private fun buildEntryNode(
         entry: TimelineEntry,
         nodeMap: Map<String, ActivityNode>,
+        nodeIdsWithRules: Set<String>,
+        scheduledKeys: Set<String>,
         entryMap: Map<String, List<TimelineEntry>>,
         adHocMap: Map<String, TimelineEntry>,
         associatedMap: Map<String?, List<TimelineEntry>>,
@@ -172,24 +177,36 @@ class GetHierarchicalTimelineUseCase @Inject constructor(
 
         val associatedEntries = associatedMap[entry.instance.id] ?: emptyList()
         val associatedRecursive = associatedEntries.map { 
-            buildEntryNode(it, nodeMap, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, visited.toMutableSet())
+            buildEntryNode(it, nodeMap, nodeIdsWithRules, scheduledKeys, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, visited.toMutableSet())
         }
         
         val instanceNote = allNotes.find { it.instanceId == entry.instance.id }
         
+        fun resolveChildNodes(childNodes: List<ActivityNode>): List<TimelineEntry> {
+            return childNodes
+                .filter { !it.isDeleted }
+                .sortedBy { it.position }
+                .flatMap { childNode ->
+                    val childKey = "NODE_${childNode.id}"
+                    val explicitEntries = entryMap[childKey]
+                    when {
+                        explicitEntries != null -> explicitEntries
+                        hasScheduledDescendant(childNode, allNodes, scheduledKeys) ->
+                            listOf(createVirtualStructuralEntry(childNode, date))
+                        !nodeIdsWithRules.contains(childNode.id) ->
+                            listOf(createVirtualStructuralEntry(childNode, date))
+                        else -> emptyList()
+                    }
+                }
+        }
+
         val children = if (entry.instance.role == DailyInstanceRole.ACTIVITY) {
             when {
                 entry.instance.target is ScheduleTarget.Node -> {
-                    allNodes.filter { it.parentId == entry.instance.target.id }.flatMap { childNode ->
-                        val childKey = "NODE_${childNode.id}"
-                        entryMap[childKey] ?: listOf(createVirtualStructuralEntry(childNode, date))
-                    }
+                    resolveChildNodes(allNodes.filter { it.parentId == entry.instance.target.id })
                 }
                 entry.instance.target is ScheduleTarget.Definition -> {
-                    allNodes.filter { it.activityDefinitionId == entry.instance.target.id && it.parentId == null }.flatMap { childNode ->
-                        val childKey = "NODE_${childNode.id}"
-                        entryMap[childKey] ?: listOf(createVirtualStructuralEntry(childNode, date))
-                    }
+                    resolveChildNodes(allNodes.filter { it.activityDefinitionId == entry.instance.target.id && it.parentId == null })
                 }
                 entry.instance.target == null -> {
                     adHocMap.values.filter { it.instance.parentInstanceId == entry.instance.id }
@@ -201,7 +218,7 @@ class GetHierarchicalTimelineUseCase @Inject constructor(
         }
         
         val recursiveChildren = children.map { childEntry ->
-            buildEntryNode(childEntry, nodeMap, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, visited.toMutableSet())
+            buildEntryNode(childEntry, nodeMap, nodeIdsWithRules, scheduledKeys, entryMap, adHocMap, associatedMap, allNotes, allNodes, date, visited.toMutableSet())
         }
 
         return if (recursiveChildren.isEmpty() && associatedRecursive.isEmpty()) {

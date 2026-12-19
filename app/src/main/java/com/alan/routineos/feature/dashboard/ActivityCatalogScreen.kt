@@ -117,55 +117,53 @@ fun ActivityCatalogScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Botón + RUTINA: bg-primary text-on-primary
                     Button(
                         onClick = onAddActivity,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = RoutineTheme.colors.primary,
                             contentColor = RoutineTheme.colors.onPrimary
                         ),
-                        shape = RoundedCornerShape(4.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(28.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 38.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = null,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "RUTINA",
                             style = RoutineTheme.typography.codeSm.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
                             )
                         )
                     }
 
-                    // Botón + ÁREA: bg-surface-container-high text-primary
                     Button(
                         onClick = onAddSystem,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = RoutineTheme.colors.surface3,
+                            containerColor = RoutineTheme.colors.surface2,
                             contentColor = RoutineTheme.colors.primary
                         ),
-                        shape = RoundedCornerShape(4.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(28.dp)
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.heightIn(min = 38.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = null,
                             tint = RoutineTheme.colors.primary,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "ÁREA", 
+                            text = "ÁREA",
                             style = RoutineTheme.typography.codeSm.copy(
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = RoutineTheme.colors.primary
                             )
                         )
@@ -331,8 +329,12 @@ private fun SystemFilterChip(
     Surface(
         color = chipBackground,
         shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(
+            1.dp,
+            if (isSelected) RoutineTheme.colors.primary.copy(alpha = 0.4f) else RoutineTheme.colors.border.copy(alpha = 0.35f)
+        ),
         modifier = Modifier
-            .height(32.dp)
+            .heightIn(min = 38.dp)
             .clickable(onClick = onClick)
     ) {
         Row(

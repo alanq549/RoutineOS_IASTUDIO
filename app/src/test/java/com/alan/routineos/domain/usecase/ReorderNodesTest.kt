@@ -141,6 +141,7 @@ class ReorderNodesTest {
         override suspend fun insertInstanceStrict(instance: DailyInstanceEntity) {}
         override suspend fun deleteInstance(instance: DailyInstanceEntity) {}
         override suspend fun deleteInstanceById(id: String) {}
+        override suspend fun deleteInstancesForDefinition(definitionId: String) {}
         override fun getInstancesByProtocol(protocol: String): Flow<List<DailyInstanceEntity>> = flowOf(emptyList())
     }
 

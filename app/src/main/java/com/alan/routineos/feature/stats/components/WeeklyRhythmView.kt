@@ -1,6 +1,7 @@
 @file:Suppress("NonObservableLocale")
 package com.alan.routineos.feature.stats.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -227,14 +228,14 @@ private fun RhythmDayColumn(
         modifier = modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(6.dp))
-            .background(if (isSelected) RoutineTheme.colors.primary.copy(alpha = 0.12f) else RoutineTheme.colors.surface2.copy(alpha = 0.4f))
+            .background(if (isSelected) RoutineTheme.colors.primary.copy(alpha = 0.14f) else RoutineTheme.colors.surface2.copy(alpha = 0.5f))
             .border(
                 1.dp,
-                if (isSelected) RoutineTheme.colors.primary.copy(alpha = 0.6f) else RoutineTheme.colors.border.copy(alpha = 0.25f),
+                if (isSelected) RoutineTheme.colors.primary.copy(alpha = 0.55f) else RoutineTheme.colors.border.copy(alpha = 0.25f),
                 RoundedCornerShape(6.dp)
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 2.dp),
+            .padding(vertical = 8.dp, horizontal = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
@@ -417,13 +418,13 @@ private fun ActivityGroupRow(title: String, occurrences: List<ResolvedOccurrence
                 else -> RoutineTheme.colors.primary
             }
 
-            // Obsidian Card with Left Accent Rail (3px)
+            // Obsidian Card with Left Accent Rail (3dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(RoutineTheme.colors.surface2)
-                    .border(1.dp, RoutineTheme.colors.border.copy(alpha = 0.35f), RoundedCornerShape(6.dp))
+                    .border(1.dp, RoutineTheme.colors.border.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
             ) {
                 // LEFT ACCENT GLOW RAIL
                 Box(

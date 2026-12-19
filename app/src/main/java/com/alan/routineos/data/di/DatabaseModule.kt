@@ -9,6 +9,8 @@ import com.alan.routineos.data.local.MIGRATION_6_7
 import com.alan.routineos.data.local.MIGRATION_7_8
 import com.alan.routineos.data.local.MIGRATION_8_9
 import com.alan.routineos.data.local.MIGRATION_9_10
+import com.alan.routineos.data.local.MIGRATION_10_11
+import com.alan.routineos.data.local.MIGRATION_11_12
 import com.alan.routineos.data.local.dao.*
 import dagger.Module
 import dagger.Provides
@@ -169,7 +171,7 @@ object DatabaseModule {
             RoutineOSDatabase::class.java,
             "routine_db"
         )
-            .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+            .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
             .fallbackToDestructiveMigration()
             .build()
     }

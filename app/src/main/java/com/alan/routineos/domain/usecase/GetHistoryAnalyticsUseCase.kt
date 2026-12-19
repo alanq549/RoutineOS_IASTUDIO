@@ -58,11 +58,19 @@ class GetHistoryAnalyticsUseCase @Inject constructor(
             occ.copy(activityTitle = activityTitle)
         }
 
-        // Metrics are calculated based on leaf nodes (to avoid double counting with parents)
-        // or ad-hoc instances (which are always counted).
+        val defIdsWithNodes = allNodes.mapNotNull { it.activityDefinitionId }.toSet()
+        val allParentInstanceIds = resolvedOccs.mapNotNull { it.instance.parentInstanceId }.toSet()
+
+        // Metrics are calculated based on leaf nodes, standalone definitions without sub-nodes,
+        // or ad-hoc instances without sub-steps to avoid double counting parent containers.
         val metricOccurrences = enrichedOccurrences.filter { occ ->
             val target = occ.instance.target
-            target == null || (target is ScheduleTarget.Node && leafNodeIds.contains(target.id))
+            when {
+                target is ScheduleTarget.Node -> leafNodeIds.contains(target.id)
+                target is ScheduleTarget.Definition -> !defIdsWithNodes.contains(target.id)
+                target == null -> occ.instance.id !in allParentInstanceIds
+                else -> true
+            }
         }
 
         // 1. Daily Stats Breakdown
@@ -72,16 +80,17 @@ class GetHistoryAnalyticsUseCase @Inject constructor(
             val dayMetricOccs = metricOccurrences.filter { it.date == current }
             val dayAllOccs = enrichedOccurrences.filter { it.date == current }
             
-            // V6 Logic: completed means it has an associated execution (matched by ID or snapshots)
-            val completed = dayMetricOccs.count { it.execution != null && !it.isAdHoc }
+            val completed = dayMetricOccs.count {
+                it.execution != null || it.instance.status == DailyInstanceStatus.COMPLETED
+            }
             val omitted = dayMetricOccs.count { it.instance.status == DailyInstanceStatus.OMITTED }
-            val eligible = dayMetricOccs.count { !it.isAdHoc } - omitted
-            val missed = eligible - completed
-            val spontaneous = dayMetricOccs.count { it.isAdHoc && it.execution != null }
+            val eligible = (dayMetricOccs.size - omitted).coerceAtLeast(0)
+            val missed = (eligible - completed).coerceAtLeast(0)
+            val spontaneous = dayMetricOccs.count { it.isAdHoc && (it.execution != null || it.instance.status == DailyInstanceStatus.COMPLETED) }
 
             dailyStatsList.add(DailyStats(
                 date = current,
-                completionRate = if (eligible > 0) completed.toFloat() / eligible else null,
+                completionRate = if (eligible > 0) (completed.toFloat() / eligible).coerceIn(0f, 1f) else null,
                 completedCount = completed,
                 omittedCount = omitted,
                 missedCount = missed,
@@ -97,17 +106,12 @@ class GetHistoryAnalyticsUseCase @Inject constructor(
             it.date.get(weekFields.weekOfWeekBasedYear())
         }.map { (_, dayStats) ->
             val sCompleted = dayStats.sumOf { it.completedCount }
-            val sOmitted = dayStats.sumOf { it.omittedCount }
-            val sTotal = dayStats.sumOf { it.occurrences.filter { occ ->
-                val target = occ.instance.target
-                target == null || (target is ScheduleTarget.Node && leafNodeIds.contains(target.id))
-            }.size }
-            val sEligible = sTotal - sOmitted
+            val sEligible = dayStats.sumOf { it.completedCount + it.missedCount }
 
             WeeklyStats(
                 startOfWeek = dayStats.minBy { it.date }.date,
                 endOfWeek = dayStats.maxBy { it.date }.date,
-                completionRate = if (sEligible > 0) sCompleted.toFloat() / sEligible else null,
+                completionRate = if (sEligible > 0) (sCompleted.toFloat() / sEligible).coerceIn(0f, 1f) else null,
                 dailyStats = dayStats
             )
         }
@@ -115,32 +119,22 @@ class GetHistoryAnalyticsUseCase @Inject constructor(
         // 3. Monthly Stats Breakdown
         val monthlyStatsList = dailyStatsList.groupBy { YearMonth.from(it.date) }.map { (ym, dayStats) ->
             val mCompleted = dayStats.sumOf { it.completedCount }
-            val mOmitted = dayStats.sumOf { it.omittedCount }
-            val mTotal = dayStats.sumOf { it.occurrences.filter { occ ->
-                val target = occ.instance.target
-                target == null || (target is ScheduleTarget.Node && leafNodeIds.contains(target.id))
-            }.size }
-            val mEligible = mTotal - mOmitted
+            val mEligible = dayStats.sumOf { it.completedCount + it.missedCount }
             
             val mWeekly = dayStats.chunked(7).map { weekDays ->
                 val wCompleted = weekDays.sumOf { it.completedCount }
-                val wOmitted = weekDays.sumOf { it.omittedCount }
-                val wTotal = weekDays.sumOf { it.occurrences.filter { occ ->
-                    val target = occ.instance.target
-                    target == null || (target is ScheduleTarget.Node && leafNodeIds.contains(target.id))
-                }.size }
-                val wEligible = wTotal - wOmitted
+                val wEligible = weekDays.sumOf { it.completedCount + it.missedCount }
                 WeeklyStats(
                     startOfWeek = weekDays.first().date,
                     endOfWeek = weekDays.last().date,
-                    completionRate = if (wEligible > 0) wCompleted.toFloat() / wEligible else null,
+                    completionRate = if (wEligible > 0) (wCompleted.toFloat() / wEligible).coerceIn(0f, 1f) else null,
                     dailyStats = weekDays
                 )
             }
 
             MonthlyStats(
                 yearMonth = ym,
-                completionRate = if (mEligible > 0) mCompleted.toFloat() / mEligible else null,
+                completionRate = if (mEligible > 0) (mCompleted.toFloat() / mEligible).coerceIn(0f, 1f) else null,
                 weeklyStats = mWeekly
             )
         }
@@ -209,11 +203,13 @@ class GetHistoryAnalyticsUseCase @Inject constructor(
         }.filter { it.completedCount > 0 || it.omittedCount > 0 || it.missedCount > 0 }
 
         // Global Averages (Respecting the requested range strictly)
-        val totalOccurrences = metricOccurrences.count { !it.isAdHoc }
-        val completedCount = metricOccurrences.count { it.execution != null && !it.isAdHoc }
-        val omittedCount = metricOccurrences.count { it.instance.status == DailyInstanceStatus.OMITTED && !it.isAdHoc }
-        val eligibleCount = totalOccurrences - omittedCount
-        val missedCount = eligibleCount - completedCount
+        val totalOccurrences = metricOccurrences.size
+        val completedCount = metricOccurrences.count {
+            it.execution != null || it.instance.status == DailyInstanceStatus.COMPLETED
+        }
+        val omittedCount = metricOccurrences.count { it.instance.status == DailyInstanceStatus.OMITTED }
+        val eligibleCount = (totalOccurrences - omittedCount).coerceAtLeast(0)
+        val missedCount = (eligibleCount - completedCount).coerceAtLeast(0)
         val completionRate = if (eligibleCount > 0) completedCount.toFloat() / eligibleCount else null
 
         val consistentDays = dailyStatsList.count { it.completionRate != null && it.completionRate >= 0.7f }
@@ -223,8 +219,9 @@ class GetHistoryAnalyticsUseCase @Inject constructor(
             .sumOf { it.instance.plannedDurationMinutes ?: 45 }
         val plannedHours = if (totalPlannedMinutes > 0) totalPlannedMinutes / 60f else null
 
-        val executedMinutes = metricOccurrences.filter { it.execution != null }
-            .sumOf { it.instance.plannedDurationMinutes ?: 45 }
+        val executedMinutes = metricOccurrences.filter { 
+            it.execution != null || it.instance.status == DailyInstanceStatus.COMPLETED 
+        }.sumOf { it.instance.plannedDurationMinutes ?: 45 }
         val executedHours = if (completedCount > 0) executedMinutes / 60f else null
 
         val allDeadlines = deadlines ?: (repository.getAllDeadlines().firstOrNull() ?: emptyList())

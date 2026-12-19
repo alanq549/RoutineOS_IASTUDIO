@@ -164,7 +164,8 @@ fun DailyInstanceEntity.toDomain(): DailyInstance {
         role = DailyInstanceRole.valueOf(role),
         reminderAbs = reminderAbs,
         reminderRel = reminderRel,
-        associatedInstanceId = associatedInstanceId
+        associatedInstanceId = associatedInstanceId,
+        isAlarm = isAlarm
     )
 }
 
@@ -198,7 +199,8 @@ fun DailyInstance.toEntity(): DailyInstanceEntity {
         role = role.name,
         reminderAbs = reminderAbs,
         reminderRel = reminderRel,
-        associatedInstanceId = associatedInstanceId
+        associatedInstanceId = associatedInstanceId,
+        isAlarm = isAlarm
     )
 }
 

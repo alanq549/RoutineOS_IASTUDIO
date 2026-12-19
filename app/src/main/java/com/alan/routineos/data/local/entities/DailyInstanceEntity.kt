@@ -64,5 +64,11 @@ data class DailyInstanceEntity(
     val role: String = "ACTIVITY",
     val reminderAbs: Int? = null,
     val reminderRel: Int? = null,
-    val associatedInstanceId: String? = null
+    val associatedInstanceId: String? = null,
+    val isAlarm: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis(),
+    val isDeleted: Boolean = false,
+    val syncStatus: String = "SYNCED",
+    val timezone: String = "UTC",
+    val moduleType: String = "NONE"
 )

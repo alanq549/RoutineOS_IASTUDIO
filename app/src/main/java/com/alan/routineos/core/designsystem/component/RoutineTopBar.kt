@@ -16,18 +16,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.alan.routineos.core.designsystem.theme.RoutineTheme
 
-/**
- * RoutineTopBar is a presentation-only component.
- * It uses tonal layering and translucency to achieve a "glass" feel without runtime blur.
- */
 @Composable
 fun RoutineTopBar(
     title: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     navigationIcon: @Composable (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
-    containerColor: Color = RoutineTheme.colors.background.copy(alpha = 0.85f),
-    borderColor: Color = RoutineTheme.colors.border
+    containerColor: Color = RoutineTheme.colors.background.copy(alpha = 0.90f),
+    borderColor: Color = RoutineTheme.colors.border.copy(alpha = 0.4f)
 ) {
     Box(
         modifier = modifier

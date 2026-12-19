@@ -119,6 +119,10 @@ class ExecutionHistoryLifecycleTest {
                 instancesMap[instance.id] = instance
                 instancesFlow.value = instancesMap.values.toList()
             }
+            override suspend fun deleteDailyInstance(id: String) {
+                instancesMap.remove(id)
+                instancesFlow.value = instancesMap.values.toList()
+            }
             override suspend fun registerInstanceExecution(instance: DailyInstance, metadataJson: String) {
                 val exec = ActivityExecution("exec_" + instance.id, "node_1", instance.id, instance.scheduledDate, System.currentTimeMillis(), metadataJson, "def_1", null, instance.titleSnapshot)
                 executionsMap[exec.id] = exec

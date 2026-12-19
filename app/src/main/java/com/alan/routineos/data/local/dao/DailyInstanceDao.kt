@@ -30,6 +30,9 @@ interface DailyInstanceDao {
     @Query("DELETE FROM daily_instances WHERE id = :id")
     suspend fun deleteInstanceById(id: String)
 
+    @Query("DELETE FROM daily_instances WHERE targetId = :definitionId OR targetId IN (SELECT id FROM activity_nodes WHERE activityDefinitionId = :definitionId)")
+    suspend fun deleteInstancesForDefinition(definitionId: String)
+
     @Query("SELECT * FROM daily_instances WHERE actionProtocol = :protocol")
     fun getInstancesByProtocol(protocol: String): Flow<List<DailyInstanceEntity>>
 }

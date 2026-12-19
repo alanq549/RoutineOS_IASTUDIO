@@ -70,6 +70,7 @@ fun ActivityDetailRoute(
         onUpsertMetadataSchema = viewModel::onUpsertMetadataSchema,
         onDeleteMetadataSchema = viewModel::onDeleteMetadataSchema,
         onAssignToSystem = viewModel::onAssignToSystem,
+        onSaveClick = viewModel::onSaveRoutine,
         uiEvent = viewModel.uiEvent
     )
 }
@@ -96,10 +97,13 @@ fun ActivityDetailScreen(
     onUpsertMetadataSchema: (com.alan.routineos.domain.model.MetadataSchema) -> Unit,
     onDeleteMetadataSchema: (String, String) -> Unit,
     onAssignToSystem: (String?) -> Unit,
+    onSaveClick: () -> Unit = {},
     uiEvent: SharedFlow<ActivityDetailUiEvent>
 ) {
-    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastActionLabel by remember { mutableStateOf<String?>(null) }
+    var toastOnAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val currentSystem = uiState.allSystems.find { it.id == uiState.activity?.systemId }
     val semanticColor = try { 
@@ -108,25 +112,38 @@ fun ActivityDetailScreen(
         RoutineTheme.colors.roleEvent 
     }
 
+    var hasShownCreatedToast by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.activity?.title) {
+        if (!hasShownCreatedToast && uiState.activity?.title != null) {
+            hasShownCreatedToast = true
+            if (uiState.nodes.isEmpty()) {
+                toastMessage = "Rutina '${uiState.activity?.title}' creada con éxito"
+                toastActionLabel = null
+                toastOnAction = null
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         uiEvent.collect { event ->
             when (event) {
                 is ActivityDetailUiEvent.ShowSnackbar -> {
-                    val result = snackbarHostState.showSnackbar(
-                        message = event.message,
-                        actionLabel = event.actionLabel,
-                        duration = SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        when {
-                            event.nodeId != null -> onCompleteNodeClick(event.nodeId)
-                            event.deletedBatch != null -> onUndoDeleteClick(event.deletedBatch)
-                            event.ruleToRestore != null -> onUpsertRule(event.ruleToRestore)
+                    toastMessage = event.message
+                    toastActionLabel = event.actionLabel
+                    toastOnAction = if (event.actionLabel != null) {
+                        {
+                            when {
+                                event.nodeId != null -> onCompleteNodeClick(event.nodeId)
+                                event.deletedBatch != null -> onUndoDeleteClick(event.deletedBatch)
+                                event.ruleToRestore != null -> onUpsertRule(event.ruleToRestore)
+                            }
                         }
-                    }
+                    } else null
                 }
                 is ActivityDetailUiEvent.SchedulingUpsertSuccess -> {
-                    snackbarHostState.showSnackbar(event.message)
+                    toastMessage = event.message
+                    toastActionLabel = null
+                    toastOnAction = null
                 }
             }
         }
@@ -137,10 +154,21 @@ fun ActivityDetailScreen(
             EngineeringTopBar(
                 title = uiState.activity?.title ?: "RUTINA",
                 onBackClick = onBackClick,
-                onSaveClick = { /* No-op or sync signal */ }
+                onSaveClick = onSaveClick
             ) 
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            com.alan.routineos.core.designsystem.component.RoutineToastHost(
+                message = toastMessage,
+                actionLabel = toastActionLabel,
+                onAction = toastOnAction,
+                onDismiss = {
+                    toastMessage = null
+                    toastActionLabel = null
+                    toastOnAction = null
+                }
+            )
+        }
     ) { paddingValues ->
         ActivityDetailContent(
             uiState = uiState,

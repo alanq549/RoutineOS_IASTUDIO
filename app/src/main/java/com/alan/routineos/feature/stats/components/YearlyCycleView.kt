@@ -31,8 +31,26 @@ fun YearlyCycleView(
     months: List<MonthlyStats>,
     modifier: Modifier = Modifier
 ) {
-    var selectedMonthYm by remember { mutableStateOf(months.lastOrNull()?.yearMonth) }
-    val selectedMonth = months.find { it.yearMonth == selectedMonthYm } ?: months.lastOrNull()
+    val allMonthsOfYear = remember(year, months) {
+        val yearInt = year.toIntOrNull() ?: java.time.LocalDate.now().year
+        (1..12).map { monthNum ->
+            val ym = java.time.YearMonth.of(yearInt, monthNum)
+            months.find { it.yearMonth == ym } ?: MonthlyStats(
+                yearMonth = ym,
+                completionRate = null,
+                weeklyStats = emptyList()
+            )
+        }
+    }
+    val currentMonthYm = remember { java.time.YearMonth.now() }
+    var selectedMonthYm by remember(year, months) { 
+        mutableStateOf(
+            months.find { it.yearMonth == currentMonthYm }?.yearMonth 
+                ?: months.lastOrNull()?.yearMonth 
+                ?: currentMonthYm
+        ) 
+    }
+    val selectedMonth = allMonthsOfYear.find { it.yearMonth == selectedMonthYm } ?: allMonthsOfYear.firstOrNull()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -52,7 +70,7 @@ fun YearlyCycleView(
 
         // Yearly Grid (3x4)
         YearlyCycleGrid(
-            months = months,
+            months = allMonthsOfYear,
             selectedMonthYm = selectedMonthYm,
             onMonthSelected = { selectedMonthYm = it }
         )
